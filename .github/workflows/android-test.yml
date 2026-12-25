@@ -21,7 +21,8 @@ jobs:
       - run: |
           b() { flutter build apk --release --target-platform android-x64 "${@:2}" && cp build/app/outputs/flutter-apk/app-release.apk $1.apk; }
           b save --dart-define=ALCOVE_SELFTEST=save
-          b real --dart-define=ALCOVE_SELFTEST=real "--dart-define=ALCOVE_LINKS=https://www.resetera.com/threads/grand-theft-auto-vi-%E2%80%93-review-thread.1690751/ https://arstechnica.com/gadgets/ https://x.com/postweaboo/status/2104587230295597447 https://www.tiktok.com/@brennatalkstoomuch/video/7458017484898258222 https://en.wikipedia.org/wiki/Alcove_(architecture)"
+          # (Real pages, when it's started by hand: a whole long thread takes a while.)
+          [ "${{ github.event_name }}" = workflow_dispatch ] && b real --dart-define=ALCOVE_SELFTEST=real "--dart-define=ALCOVE_LINKS=https://www.resetera.com/threads/grand-theft-auto-vi-%E2%80%93-review-thread.1690751/ https://arstechnica.com/gadgets/ https://x.com/postweaboo/status/2104587230295597447 https://www.tiktok.com/@brennatalkstoomuch/video/7458017484898258222 https://en.wikipedia.org/wiki/Alcove_(architecture)"
           b app --dart-define=ALCOVE_VERSION=0.9.0
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
