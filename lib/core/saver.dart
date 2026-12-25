@@ -145,6 +145,12 @@ class Saver extends ChangeNotifier {
     poke();
   }
 
+  Item addUrl(String url, {String source = 'browser'}) {
+    final i = Store.I.add(url, source: source);
+    add(i, first: true);
+    return i;
+  }
+
   void addAll(List<Item> l, {Map<String, Object?> opts = const {}}) {
     _db.tx(() {
       for (final i in l) {
@@ -318,6 +324,7 @@ class Saver extends ChangeNotifier {
     final follow = mode == 'follow';
     // A PDF or picture is kept as the file it is.
     if (guessKind(url) == 'file') return _file(t, i, url);
+    if (RegExp(r'(^|\.)(reddit\.com|redd\.it)$').hasMatch(hostOf(url))) throw SaveTrouble(Trouble.byHand);
 
     if (follow && i.isThread) url = i.meta['lastUrl'] as String? ?? _threadPageUrl(i, _lastPage(i));
     t.at(0, 6, 'Opening the page');

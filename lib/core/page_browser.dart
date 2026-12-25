@@ -20,6 +20,7 @@ enum Trouble {
   signIn('Needs you to sign in', 'Sign in to the site inside Alcove, then retry.'),
   blocked('Site blocks saving', 'The site refused. Alcove doesn\'t try to get around that.'),
   human('Asks if you\'re human', 'Open it in Alcove\'s browser and do the check yourself, then retry.'),
+  byHand('Saved by hand', 'Reddit doesn\'t allow automatic saving. Open the thread in Alcove\'s browser, then press Save this page.'),
   slow('Took too long', 'The site was slow or stopped answering. Retry later.'),
   empty('Came out empty', 'There was nothing to read on the page.'),
   disk('Couldn\'t be written', 'Check that the drive is connected and has space.'),
@@ -285,7 +286,7 @@ class PageBrowser {
     try {
       final req = await c.getUrl(u);
       if (referer.isNotEmpty) req.headers.set(HttpHeaders.refererHeader, '${Uri.parse(referer).origin}/');
-      req.headers.set(HttpHeaders.acceptHeader, 'image/avif,image/webp,image/*,text/css,*/*;q=0.8');
+      req.headers.set(HttpHeaders.acceptHeader, 'image/webp,image/*,text/css,*/*;q=0.8');
       // Sign-in cookies only ever go back to the site they came from.
       if (u.host == _host) {
         final ck = await _cookies(url);

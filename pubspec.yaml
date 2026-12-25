@@ -46,3 +46,31 @@ flutter:
     - family: JetBrains Mono
       fonts:
         - asset: assets/fonts/JetBrainsMono-Regular.ttf
+    - family: Newsreader
+      fonts:
+        - asset: assets/fonts/Newsreader_400Regular.ttf
+        - asset: assets/fonts/Newsreader_400Regular_Italic.ttf
+          style: italic
+        - asset: assets/fonts/Newsreader_600SemiBold.ttf
+          weight: 600
+    - family: Source Serif
+      fonts:
+        - asset: assets/fonts/SourceSerif4_400Regular.ttf
+        - asset: assets/fonts/SourceSerif4_400Regular_Italic.ttf
+          style: italic
+        - asset: assets/fonts/SourceSerif4_700Bold.ttf
+          weight: 700
+    - family: Literata
+      fonts:
+        - asset: assets/fonts/Literata_400Regular.ttf
+        - asset: assets/fonts/Literata_400Regular_Italic.ttf
+          style: italic
+        - asset: assets/fonts/Literata_700Bold.ttf
+          weight: 700
+    - family: Atkinson
+      fonts:
+        - asset: assets/fonts/AtkinsonHyperlegible_400Regular.ttf
+        - asset: assets/fonts/AtkinsonHyperlegible_400Regular_Italic.ttf
+          style: italic
+        - asset: assets/fonts/AtkinsonHyperlegible_700Bold.ttf
+          weight: 700

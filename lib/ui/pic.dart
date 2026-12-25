@@ -1,0 +1,242 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:url_launcher/url_launcher.dart';
+
+import '../core/item_files.dart';
+import '../core/model.dart';
+import '../core/paths.dart';
+import '../core/store.dart';
+import '../core/urls.dart';
+import 'widgets.dart';
+
+/// Small pictures for lists and the news, kept in the cache folder.
+class Thumbs {
+  static final Queue<(String, Completer<File?>)> _q = Queue();
+  static final Map<String, Future<File?>> _busy = {};
+  static final Map<String, File?> _have = {};
+  static int _running = 0;
+
+  static String pathOf(String url) => p.join(AppPaths.I.thumbs, sha1.convert(url.codeUnits).toString().substring(0, 24));
+
+  static File? now(String url) {
+    if (_have.containsKey(url)) return _have[url];
+    final f = File(pathOf(url));
+    return f.existsSync() ? _have[url] = f : null;
+  }
+
+  static bool failed(String url) => _have.containsKey(url) && _have[url] == null;
+
+  static Future<File?> get(String url) => _busy[url] ??= () {
+    final c = Completer<File?>();
+    // The newest request first: that's what's on the screen.
+    _q.addFirst((url, c));
+    _next();
+    return c.future.whenComplete(() => _busy.remove(url));
+  }();
+
+  static void _next() {
+    while (_running < 6 && _q.isNotEmpty) {
+      final (url, c) = _q.removeFirst();
+      _running++;
+      unawaited(_fetch(url).then((f) {
+        _have[url] = f;
+        c.complete(f);
+      }).whenComplete(() {
+        _running--;
+        _next();
+      }));
+    }
+  }
+
+  static Future<File?> _fetch(String url) async {
+    if (!url.startsWith('http') || !AppPaths.I.ensureCache()) return null;
+    final c = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 10)
+      ..userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+    try {
+      final req = await c.getUrl(Uri.parse(url));
+      req.headers.set(HttpHeaders.acceptHeader, 'image/webp,image/*;q=0.8');
+      final r = await req.close().timeout(const Duration(seconds: 20));
+      if (r.statusCode != 200) return null;
+      final b = <int>[];
+      await for (final x in r.timeout(const Duration(seconds: 20))) {
+        b.addAll(x);
+        if (b.length > 20 << 20) return null;
+      }
+      if (ItemFiles.extFor('', url, b).isEmpty) return null;
+      final f = File(pathOf(url));
+      await writeFileSafely(f.path, b);
+      return f;
+    } catch (_) {
+      return null;
+    } finally {
+      c.close(force: true);
+    }
+  }
+}
+
+/// A picture by its web address: the copy saved with [files] if there is one,
+/// else from the thumbnail cache.
+class Pic extends StatefulWidget {
+  const Pic(this.url, {super.key, this.files, this.fit = BoxFit.cover, this.width, this.height, this.fallback, this.online = true, this.align = const Alignment(0, -0.4)});
+  final String url;
+  final ItemFiles? files;
+  final BoxFit fit;
+  final double? width, height;
+  final Widget? fallback;
+  final bool online;
+  final Alignment align;
+  @override
+  State<Pic> createState() => _PicState();
+}
+
+class _PicState extends State<Pic> {
+  File? f;
+  bool gone = false;
+  @override
+  void initState() {
+    super.initState();
+    _find();
+  }
+
+  @override
+  void didUpdateWidget(Pic old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url || old.files?.dir != widget.files?.dir) {
+      f = null;
+      gone = false;
+      _find();
+    }
+  }
+
+  void _find() {
+    if (widget.url.isEmpty) return setGone();
+    final l = widget.files?.local(widget.url);
+    if (l != null) {
+      f = widget.files!.file(l);
+      return;
+    }
+    if (!widget.online) return setGone();
+    f = Thumbs.now(widget.url);
+    if (f == null) {
+      if (Thumbs.failed(widget.url)) return setGone();
+      final u = widget.url;
+      Thumbs.get(u).then((x) {
+        if (mounted && u == widget.url) setState(() => x == null ? gone = true : f = x);
+      });
+    }
+  }
+
+  void setGone() => gone = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final fb = widget.fallback ?? ColoredBox(color: tk.raised, child: const SizedBox.expand());
+    if (f == null) return SizedBox(width: widget.width, height: widget.height, child: gone ? fb : ColoredBox(color: tk.raised));
+    return LayoutBuilder(
+      builder: (c, b) {
+        final w = widget.width ?? (b.maxWidth.isFinite ? b.maxWidth : 800.0);
+        final px = (w * MediaQuery.devicePixelRatioOf(c)).round().clamp(32, 4096);
+        return Image(
+          image: ResizeImage(FileImage(f!), width: px, policy: ResizeImagePolicy.fit), width: widget.width, height: widget.height, fit: widget.fit, alignment: widget.align, gaplessPlayback: true, filterQuality: FilterQuality.medium,
+          errorBuilder: (_, _, _) => SizedBox(width: widget.width, height: widget.height, child: fb),
+        );
+      },
+    );
+  }
+}
+
+const kindIcons = {'article': Icons.article_outlined, 'thread': Icons.forum_outlined, 'post': Icons.chat_bubble_outline, 'video': Icons.play_circle_outline, 'file': Icons.description_outlined};
+
+/// The picture of a library item, or its kind and site when it has none.
+class ItemPic extends StatelessWidget {
+  const ItemPic(this.i, {super.key, this.width, this.height});
+  final Item i;
+  final double? width, height;
+  @override
+  Widget build(BuildContext context) => Pic(i.thumb, files: i.onThisDevice ? Store.I.files(i) : null, width: width, height: height, fallback: NoPic(i.site, i.kind));
+}
+
+class NoPic extends StatelessWidget {
+  const NoPic(this.site, this.kind, {super.key});
+  final String site, kind;
+  @override
+  Widget build(BuildContext context) => Container(
+    color: tk.raised, alignment: Alignment.center, padding: const EdgeInsets.all(6),
+    child: LayoutBuilder(
+      builder: (_, c) => c.maxWidth < 110
+          ? Icon(kindIcons[kind] ?? Icons.link, size: 20, color: tk.faint)
+          : Text(site, style: hs(17, c: tk.faint, italic: true, w: FontWeight.w400), textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
+    ),
+  );
+}
+
+/// Opens a picture on its own. ← → go through the others on the page.
+void showPictures(BuildContext c, List<(File, String)> all, int at) => Navigator.of(c, rootNavigator: true).push(PageRouteBuilder<void>(opaque: false, barrierColor: Colors.black, pageBuilder: (_, _, _) => _Viewer(all, at), transitionsBuilder: (_, a, _, w) => FadeTransition(opacity: a, child: w), transitionDuration: const Duration(milliseconds: 150)));
+
+class _Viewer extends StatefulWidget {
+  const _Viewer(this.all, this.at);
+  final List<(File, String)> all;
+  final int at;
+  @override
+  State<_Viewer> createState() => _ViewerState();
+}
+
+class _ViewerState extends State<_Viewer> {
+  late int at = widget.at;
+  late final PageController pages = PageController(initialPage: at);
+  void go(int d) {
+    final n = at + d;
+    if (n >= 0 && n < widget.all.length) pages.jumpToPage(n);
+  }
+
+  @override
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.arrowLeft): () => go(-1),
+      const SingleActivator(LogicalKeyboardKey.arrowRight): () => go(1),
+      const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.pop(context),
+    },
+    child: Focus(
+      autofocus: true,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          children: [
+            PageView.builder(
+              controller: pages, itemCount: widget.all.length, onPageChanged: (i) => setState(() => at = i),
+              itemBuilder: (c, i) => InteractiveViewer(maxScale: 8, child: GestureDetector(onTap: () => Navigator.pop(c), child: Center(child: Image.file(widget.all[i].$1, fit: BoxFit.contain, errorBuilder: (_, _, _) => Text('This picture can\'t be shown here', style: ts(c: Colors.white70)))))),
+            ),
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 10, right: 12,
+              child: Row(children: [
+                if (widget.all.length > 1) Padding(padding: const EdgeInsets.only(right: 12), child: Text('${at + 1} of ${widget.all.length}', style: ts(c: Colors.white70, tab: true))),
+                IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close, color: Colors.white), tooltip: 'Close'),
+              ]),
+            ),
+            if (widget.all.length > 1) ...[
+              if (at > 0) Align(alignment: Alignment.centerLeft, child: IconButton(onPressed: () => go(-1), icon: const Icon(Icons.chevron_left, color: Colors.white70, size: 38), tooltip: 'Previous')),
+              if (at < widget.all.length - 1) Align(alignment: Alignment.centerRight, child: IconButton(onPressed: () => go(1), icon: const Icon(Icons.chevron_right, color: Colors.white70, size: 38), tooltip: 'Next')),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+Future<void> openOutside(String url) async {
+  try {
+    if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)) toast('Nothing on this device opens that link.', bad: true);
+  } catch (e) {
+    toast('That link couldn\'t be opened: $e', bad: true);
+  }
+}
+
+String siteOf(String url) => hostOf(url);
