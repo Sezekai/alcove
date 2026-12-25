@@ -83,7 +83,8 @@ class PageBrowser {
   InAppWebViewController? _c;
   int blocked = 0;
   int requests = 0;
-  String _host = '';
+  String _host = '', _url = '';
+  void Function(String what)? trace;
   Completer<void>? _loaded;
   int? httpStatus;
   String? loadError;
@@ -111,19 +112,25 @@ class PageBrowser {
       shouldInterceptRequest: (c, r) async {
         b.requests++;
         final u = r.url.toString();
-        if (r.isForMainFrame != true && b._host.isNotEmpty && AdBlock.I.blocks(u, b._host)) {
+        // (Windows calls every request a main-frame one, so the page's own address is compared instead.)
+        if (u != b._url && b._host.isNotEmpty && AdBlock.I.blocks(u, b._host)) {
           b.blocked++;
           return WebResourceResponse(contentType: 'text/plain', data: Uint8List(0), statusCode: 200, reasonPhrase: 'OK');
         }
         return null;
       },
+      onLoadStart: (c, u) => b.trace?.call('start $u'),
+      onProgressChanged: (c, n) => b.trace?.call('progress $n'),
       onLoadStop: (c, u) {
+        b.trace?.call('stop $u');
         if (!(b._loaded?.isCompleted ?? true)) b._loaded!.complete();
       },
       onReceivedHttpError: (c, r, e) {
-        if (r.isForMainFrame ?? false) b.httpStatus = e.statusCode;
+        b.trace?.call('http ${e.statusCode} ${r.url} main=${r.isForMainFrame}');
+        if (r.url.toString() == b._url) b.httpStatus = e.statusCode;
       },
       onReceivedError: (c, r, e) {
+        b.trace?.call('error ${e.description} ${r.url} main=${r.isForMainFrame}');
         if (r.isForMainFrame ?? false) {
           b.loadError = e.description;
           if (!(b._loaded?.isCompleted ?? true)) b._loaded!.complete();
@@ -149,6 +156,7 @@ class PageBrowser {
   Future<void> go(String url, {Duration timeout = const Duration(seconds: 50)}) async {
     final u = Uri.parse(url);
     _host = u.host;
+    _url = url;
     httpStatus = null;
     loadError = null;
     _loaded = Completer<void>();

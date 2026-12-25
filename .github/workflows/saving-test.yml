@@ -21,6 +21,7 @@ jobs:
         run: |
           $env:ALCOVE_ROOT = Join-Path $env:RUNNER_TEMP "root"; $env:ALCOVE_DATA = Join-Path $env:RUNNER_TEMP "data"
           New-Item -ItemType Directory -Force -Path $env:ALCOVE_ROOT, $env:ALCOVE_DATA | Out-Null
+          $env:ALCOVE_AGAIN = "1"
           $p = Start-Process -FilePath "build\windows\x64\runner\Release\Alcove.exe" -PassThru
           if (-not $p.WaitForExit(1200000)) { $p.Kill(); Write-Host "Timed out" }
           Get-ChildItem (Join-Path $env:ALCOVE_DATA "logs") -Filter *.txt | ForEach-Object { Get-Content $_.FullName -Encoding utf8 }
@@ -30,6 +31,7 @@ jobs:
         with: { name: probe-windows, path: probe.zip, retention-days: 3 }
 
   android:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

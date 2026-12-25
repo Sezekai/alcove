@@ -26,7 +26,7 @@ window.Alcove = (function () {
     if (short && /^(just a moment|attention required|are you a robot|access to this page has been denied|verify you are human|security check)/i.test(t)) return 'human';
     if (short && /(verify (that )?you are (a )?human|unusual traffic from your|checking your browser before|enable javascript and cookies to continue)/i.test(body)) return 'human';
     if (short && /(access denied|you don.t have permission to access|you have been blocked|blocked by network security|403 forbidden)/i.test(t + '\n' + body.slice(0, 600))) return 'blocked';
-    if (short && /(page not found|404 not found|error 404|this page doesn.t exist|page isn.t available|requested thread could not be found|requested page could not be found)/i.test(t + '\n' + body.slice(0, 800))) return 'gone';
+    if (short && /(page not found|404 not found|error 404|this page doesn.t exist|page isn.t available|requested thread could not be found|requested page could not be found|does not exist)/i.test(t + '\n' + body.slice(0, 800))) return 'gone';
     if (short && /(you must be logged in|log ?in to continue|sign ?in to continue|please log ?in|members only)/i.test(body.slice(0, 1200))) return 'signin';
     return '';
   }
@@ -181,7 +181,7 @@ window.Alcove = (function () {
             if (b) {
               b = b.cloneNode(true);
               qa('.bbCodeBlock--quote', b).forEach(function (x) {
-                var who = x.getAttribute('data-quote') || '', src = (x.getAttribute('data-source') || '').replace(/\D/g, ''), body = q('.bbCodeBlock-expandContent, .bbCodeBlock-content', x), bq = d.createElement('blockquote');
+                var who = x.getAttribute('data-quote') || '', src = (x.getAttribute('data-source') || '').replace(/\D/g, ''), body = q('.bbCodeBlock-expandContent', x) || q('.bbCodeBlock-content', x), bq = d.createElement('blockquote');
                 if (who) { var c = d.createElement('cite'); c.textContent = who; if (src) c.setAttribute('data-post', src); bq.appendChild(c); }
                 var div = d.createElement('div'); if (body) div.innerHTML = body.innerHTML; bq.appendChild(div); x.replaceWith(bq);
               });
@@ -190,7 +190,7 @@ window.Alcove = (function () {
                 su.textContent = s ? clean(s.textContent) : 'Spoiler'; de.appendChild(su); var div = d.createElement('div'); if (body) div.innerHTML = body.innerHTML; de.appendChild(div); x.replaceWith(de);
               });
               qa('.bbCodeInlineSpoiler', b).forEach(function (x) { var de = d.createElement('span'); de.className = 'al-spoiler'; de.innerHTML = x.innerHTML; x.replaceWith(de); });
-              qa('.bbCodeBlock-expandLink, .js-lbImage-zoomer, .lbContainer-zoomer', b).forEach(function (x) { x.remove(); });
+              qa('.bbCodeBlock-expandLink, .bbCodeBlock-shrinkLink, .js-lbImage-zoomer, .lbContainer-zoomer', b).forEach(function (x) { x.remove(); });
               qa('img.smilie', b).forEach(function (x) { x.setAttribute('data-smilie', '1'); });
             }
             var un = q('.message-name', m), ut = q('.message-userTitle', m);
@@ -300,7 +300,9 @@ window.Alcove = (function () {
       o.tweets.forEach(function (t) { if (!seen[t.id]) { seen[t.id] = 1; list.push(t); } });
     });
     var main = list.filter(function (t) { return t.id === id; })[0];
-    if (!main) return xScreen(id);
+    var seenOn = xScreen(id);
+    // Signed out, X sends an answer with the words left out; the screen has them.
+    if (!main || (!main.full_text && !(main.media || []).length && seenOn && (seenOn.post.text || seenOn.post.media.length))) return seenOn;
     var at = list.indexOf(main);
     return { type: 'post', network: 'x', id: id, post: slim(main), before: list.slice(0, at).filter(function (t) { return t.conv === main.conv; }).map(slim), replies: list.slice(at + 1).filter(function (t) { return !t.conv || t.conv === main.conv; }).map(slim), more: more, from: 'data' };
   }
@@ -394,7 +396,14 @@ window.Alcove = (function () {
   function youtube() {
     var p = window.ytInitialPlayerResponse;
     if (!p) { var s = qa('script').filter(function (x) { return /ytInitialPlayerResponse\s*=/.test(x.textContent); })[0]; try { p = JSON.parse(s.textContent.match(/ytInitialPlayerResponse\s*=\s*(\{[\s\S]*?\});(?:var|<\/script>|$)/)[1]); } catch (_) {} }
-    var v = (p || {}).videoDetails; if (!v) return null;
+    var v = (p || {}).videoDetails;
+    if (!v || !v.title) {
+      // Nothing but the page's own description of itself: still enough for a card.
+      var vid = (location.search.match(/[?&]v=([\w-]{11})/) || location.pathname.match(/\/(?:shorts|live)\/([\w-]{11})/) || [])[1], tt = meta('og:title') || meta('title');
+      if (!vid || !tt) return null;
+      var dm = meta('duration').match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/), nm = q('[itemprop="author"] [itemprop="name"]');
+      return { type: 'video', network: 'youtube', id: vid, title: tt, channel: nm ? nm.getAttribute('content') : '', handle: '', avatar: '', date: iso(meta('datePublished') || meta('uploadDate')), seconds: dm ? num(dm[1] || 0) * 3600 + num(dm[2] || 0) * 60 + num(dm[3] || 0) : 0, text: meta('og:description') || meta('description'), thumb: 'https://i.ytimg.com/vi/' + vid + '/maxresdefault.jpg', thumb2: 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg', w: 1280, h: 720, extra: '', stats: { views: num(meta('interactionCount')) }, url: 'https://www.youtube.com/watch?v=' + vid, live: false };
+    }
     var m = ((p.microformat || {}).playerMicroformatRenderer) || {}, id = v.videoId;
     return { type: 'video', network: 'youtube', id: id, title: v.title, channel: v.author, handle: '', avatar: '', date: iso(m.publishDate || m.uploadDate), seconds: num(v.lengthSeconds), text: v.shortDescription || '', thumb: 'https://i.ytimg.com/vi/' + id + '/maxresdefault.jpg', thumb2: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', w: 1280, h: 720, extra: m.category || '', stats: { views: num(v.viewCount), likes: num(m.likeCount) }, url: 'https://www.youtube.com/watch?v=' + id, live: !!v.isLiveContent };
   }

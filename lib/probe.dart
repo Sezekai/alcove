@@ -34,6 +34,18 @@ const links = [
   'https://example.com/this-page-does-not-exist',
 ];
 
+final again = Platform.environment['ALCOVE_AGAIN'] == '1';
+const hard = [
+  'https://example.com/',
+  'https://example.com/this-page-does-not-exist',
+  'https://en.wikipedia.org/wiki/Alcove_(architecture)',
+  'https://en.wikipedia.org/wiki/Alcove_(architecture)',
+  'https://www.youtube.com/watch?v=TWPD7DJ_I_o',
+  'https://example.com/',
+  'https://www.animenewsnetwork.com/news/',
+  'https://x.com/postweaboo/status/2104587230295597447',
+  'https://x.com/airbagg3d/status/2104610903551328547',
+];
 final out = <String>[];
 void say(String s) {
   out.add(s);
@@ -62,15 +74,21 @@ Future<void> main() async {
     say('SETUP FAILED $e');
   }
   var n = 0;
-  for (final l in links) {
+  for (final l in again ? hard : links) {
     n++;
     final sw = Stopwatch()..start();
     PageBrowser? b;
     try {
       b = await PageBrowser.open();
+      if (again) b.trace = (w) => say('  ${sw.elapsedMilliseconds} $w');
       await b.go(l);
       final ready = await b.call('ready', args: [15000]);
       final kind = await b.call('kind');
+      if (again) {
+        if (kind == 'x') File(p.join(dir.path, '$n-x.json')).writeAsStringSync('${await b.js('JSON.stringify(window.__alcoveX||[])')}');
+        if (kind == 'youtube') say('  yt ${await b.js('JSON.stringify({p:Object.keys(window.ytInitialPlayerResponse||{}),s:(window.ytInitialPlayerResponse||{}).playabilityStatus,t:document.title,u:location.href})')}');
+        say('  text ${'${await b.js('document.body.innerText.slice(0,300)')}'.replaceAll('\n', ' / ')}');
+      }
       final problem = await b.call('problem');
       var line = '#$n $kind status=${b.httpStatus ?? 200} ready=$ready problem="$problem" blocked=${b.blocked}/${b.requests} ${await b.address}';
       final d = kind == 'discourse' ? await b.call('discourse') : await b.call('read');
