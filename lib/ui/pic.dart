@@ -52,7 +52,9 @@ class Thumbs {
       });
     }
     _asked.add((url, c));
-    return c.future.whenComplete(() => _busy.remove(url));
+    return c.future.whenComplete(() {
+      _busy.remove(url); // In braces: returning it would make this wait for itself.
+    });
   }();
 
   static void _next() {
