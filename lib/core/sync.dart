@@ -16,6 +16,7 @@ import 'jobs.dart';
 import 'log.dart';
 import 'model.dart';
 import 'paths.dart';
+import 'platform.dart';
 import 'recycle.dart';
 import 'saver.dart';
 import 'settings.dart';
@@ -96,7 +97,7 @@ Future<void> takeIn(Item i, String dir, String content, {required String mode}) 
   ItemFiles.forget(f.dir);
   if (i.isThread) {
     Store.I.threads.importJson(i.uid, f.file('posts.json'), byNumber: i.meta['software'] == 'Discourse');
-    if (!Platform.isAndroid) await Store.I.threads.write(i, f);
+    if (!isPhone) await Store.I.threads.write(i, f);
   } else {
     Store.I.index(i.uid, i.title, '${textOf(f.readingBody())}\n${i.excerpt}');
   }
@@ -376,7 +377,7 @@ class SyncServer extends ChangeNotifier {
 /// After changes arrive: screens refresh, and what was removed elsewhere goes here too.
 Future<void> _touched(Map<String, Set<String>> t) async {
   if (t['items'] != null) await Store.I.afterRemoteRemovals(t['items']!);
-  if (!Platform.isAndroid && t['items'] != null) {
+  if (!isPhone && t['items'] != null) {
     // Long threads the phone left for the PC.
     for (final u in t['items']!) {
       final i = Store.I.item(u);

@@ -38,7 +38,7 @@ class ReaderView extends StatelessWidget {
           builder: (_, _) {
             final i = Store.I.item(r.uid);
             if (i == null) return const Empty('This isn\'t in the library any more');
-            return ItemView(i, r, key: ValueKey('${i.uid}${i.here}'), beside: beside);
+            return ItemView(i, r, key: ValueKey('${i.uid}${i.here}${r.post}'), beside: beside);
           },
         );
 }
@@ -156,11 +156,11 @@ class _ItemViewState extends State<ItemView> {
   }
 }
 
-List<Widget> itemActions(BuildContext context, Item i) => [
+List<Widget> itemActions(BuildContext context, Item i, {bool few = false}) => [
   if (i.behind && i.onThisDevice || (isPhone && i.onThisDevice && SyncClient.I.paired && Store.I.db.kv('sent:${i.uid}') != i.here)) Tooltip(message: isPhone ? 'Not on the PC yet' : 'A newer copy is on the phone', child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Icon(Icons.sync_problem, size: 17, color: lk.warn))),
-  IconBtn(i.fav ? Icons.star : Icons.star_outline, tip: i.fav ? 'Not a favourite (V)' : 'Favourite (V)', on: i.fav, onTap: () => Store.I.toggleFav(i)),
+  if (!few) IconBtn(i.fav ? Icons.star : Icons.star_outline, tip: i.fav ? 'Not a favourite (V)' : 'Favourite (V)', on: i.fav, onTap: () => Store.I.toggleFav(i)),
   if (!isPhone) IconBtn(i.read ? Icons.check_circle : Icons.check_circle_outline, tip: i.read ? 'Mark unread' : 'Mark read', on: i.read, onTap: () => Store.I.setRead(i, !i.read)),
-  IconBtn(Icons.text_fields, tip: 'Text size and font (A)', onTap: () => textPanel(context)),
+  if (!few) IconBtn(Icons.text_fields, tip: 'Text size and font (A)', onTap: () => textPanel(context)),
   if (!isPhone) IconBtn(Icons.open_in_new, tip: 'Open the live page (O)', onTap: () => openOutside(i.url)),
   Builder(builder: (c) => IconBtn(Icons.more_vert, tip: 'More', onTap: () => itemMenu(c, i))),
 ];
@@ -766,7 +766,7 @@ class _ThreadViewState extends State<ThreadView> {
               actions: [
                 IconBtn(Icons.search, tip: 'Search in this thread (Ctrl+F)', on: finding, onTap: () => setState(() { finding = !finding; if (!finding) { hits = null; mark = []; } else { WidgetsBinding.instance.addPostFrameCallback((_) => findFocus.requestFocus()); } })),
                 IconBtn(op ? Icons.person : Icons.person_outline, tip: op ? 'Everyone\'s posts' : 'Only ${i.byline.isEmpty ? 'the original poster' : i.byline}\'s posts', on: op, onTap: () => _setOp(!op)),
-                ...itemActions(context, i),
+                ...itemActions(context, i, few: isPhone && MediaQuery.sizeOf(context).width < 640),
               ],
               under: !finding
                   ? null

@@ -148,7 +148,7 @@ class _InboxPageState extends State<InboxPage> {
     });
     final buttons = tab == 'skipped'
         ? [Btn('Put back', dense: true, onTap: () { Store.I.db.put('inbox', w.uid, {'state': 'waiting', 'decided': null}); Store.I.changed(); }), Btn.ghost('Save', dense: true, onTap: () => decide([w], 'saved'))]
-        : [Btn('Save', dense: true, icon: Icons.download_outlined, onTap: () => decide([w], 'saved')), Btn.ghost('Link only', dense: true, onTap: () => decide([w], 'link')), Btn.ghost('Skip', dense: true, onTap: () => decide([w], 'skipped'))];
+        : [Btn('Save', dense: true, icon: wide ? Icons.download_outlined : null, onTap: () => decide([w], 'saved')), Btn.ghost('Link only', dense: true, onTap: () => decide([w], 'link')), Btn.ghost('Skip', dense: true, onTap: () => decide([w], 'skipped'))];
     return Hover(
       onTap: () => ticked.isNotEmpty ? tick() : openOutside(w.url),
       onLong: tick,
@@ -166,7 +166,7 @@ class _InboxPageState extends State<InboxPage> {
               const SizedBox(height: 4),
               Text([w.site, shortDate(w.created), if (w.folder.isNotEmpty && group != 'folder') w.folder, ...w.tags.map((t) => '#$t')].join('  ·  '), style: ts(size: lk.uiSize - 1, c: tk.faint), maxLines: 2, overflow: TextOverflow.ellipsis),
               if (w.note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(w.note, style: ts(size: lk.uiSize - 1, c: tk.sec), maxLines: 2, overflow: TextOverflow.ellipsis)),
-              if (!wide) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, children: buttons)),
+              if (!wide) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 2, children: buttons)),
             ]),
           ),
           if (wide) Padding(padding: const EdgeInsets.only(left: 12), child: Row(mainAxisSize: MainAxisSize.min, children: [for (final x in buttons) Padding(padding: const EdgeInsets.only(left: 4), child: x)])),

@@ -1,0 +1,214 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.0
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run the tests
+        run: flutter test
+
+      - name: Read the version
+        id: ver
+        shell: pwsh
+        run: |
+          $line = Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)' | Select-Object -First 1
+          $v = $line.Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $v"
+
+      - name: Build
+        run: flutter build windows --release --dart-define=ALCOVE_VERSION=${{ steps.ver.outputs.version }}
+
+      - name: Add licences
+        shell: pwsh
+        run: |
+          $dst = "build\windows\x64\runner\Release\licences"
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          Copy-Item "assets\fonts\*-OFL.txt", "assets\js\readability-LICENSE.md" $dst
+
+      - name: Make sure WebView2 is there for the self-test
+        shell: pwsh
+        run: |
+          $keys = @(
+            'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+            'HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          )
+          $v = $keys | ForEach-Object { (Get-ItemProperty -Path $_ -ErrorAction SilentlyContinue).pv } | Where-Object { $_ } | Select-Object -First 1
+          if ($v) { Write-Host "WebView2 Runtime $v is installed" } else {
+            Write-Host "Installing the WebView2 Runtime"
+            Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "$env:RUNNER_TEMP\wv2.exe"
+            Start-Process -FilePath "$env:RUNNER_TEMP\wv2.exe" -ArgumentList "/silent /install" -Wait
+          }
+
+      - name: Self-tests (every screen, saving with the real browser, a PC and a phone together)
+        shell: pwsh
+        run: |
+          $exe = "build\windows\x64\runner\Release\Alcove.exe"
+          New-Item -ItemType Directory -Force -Path "selftest-shots" | Out-Null
+          $script:failed = $false
+          function Start-Side($name, $mode, $phone, $size) {
+            $base = Join-Path $env:RUNNER_TEMP "t-$name"
+            $env:ALCOVE_ROOT = "$base\root"; $env:ALCOVE_DATA = "$base\data"; $env:ALCOVE_SELFTEST = $mode; $env:ALCOVE_PHONE = $phone; $env:ALCOVE_SIZE = $size
+            New-Item -ItemType Directory -Force -Path $env:ALCOVE_ROOT, $env:ALCOVE_DATA | Out-Null
+            Start-Process -FilePath $exe -ArgumentList "--selftest" -PassThru
+          }
+          function Wait-Side($name, $p, $secs) {
+            if (-not $p.WaitForExit($secs * 1000)) { $p.Kill(); Write-Host "$name timed out" }
+            $logs = Join-Path $env:RUNNER_TEMP "t-$name\data\logs"
+            $report = "$logs\selftest.txt"
+            Write-Host "===== $name ====="
+            if (-not (Test-Path $report)) { Write-Host "No report"; Get-ChildItem $logs -Filter *.txt | ForEach-Object { Get-Content $_.FullName -Encoding utf8 -Tail 80 }; $script:failed = $true; return }
+            Get-Content $report -Encoding utf8 -TotalCount 140
+            if (-not ((Get-Content $report -First 1) -eq 'SELFTEST PASSED')) { $script:failed = $true }
+            Get-ChildItem $logs -Filter "selftest-*.png" | ForEach-Object { Copy-Item $_.FullName "selftest-shots\$name-$($_.Name.Replace('selftest-',''))" }
+          }
+          Wait-Side "pc" (Start-Side "pc" "shots" "" "1440x900") 300
+          Wait-Side "phone" (Start-Side "phone" "shots" "1" "390x844") 300
+          Wait-Side "phone-open" (Start-Side "phone-open" "shots" "1" "760x860") 300
+          Wait-Side "saving" (Start-Side "saving" "save" "" "1440x900") 600
+          $env:ALCOVE_PAIR_CODE = "246810"
+          $a = Start-Side "sync-pc" "pc" "" "1440x900"; Start-Sleep -Seconds 6
+          $b = Start-Side "sync-phone" "phone" "1" "390x844"
+          Wait-Side "sync-phone" $b 400; Wait-Side "sync-pc" $a 400
+          if ($script:failed) { exit 1 }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $pkg = "package\Alcove\App"
+          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
+          Copy-Item -Recurse "build\windows\x64\runner\Release\*" $pkg
+          # Updates from inside the app and from Tether (app-standards/updates, kit 1).
+          Copy-Item "tools\updates\apply-update.ps1" $pkg
+          $info = [ordered]@{ schema = 1; id = "alcove"; name = "Alcove"; version = $v; repo = "Sezekai/alcove"; exe = "Alcove.exe";
+            quitArg = "--quit"; windowsAsset = "-windows.zip"; androidAsset = "-android.apk"; androidPackage = "com.sezekai.alcove"; processNames = @() }
+          [IO.File]::WriteAllText((Join-Path $pkg "app-info.json"), ($info | ConvertTo-Json))
+          Get-Content (Join-Path $pkg "app-info.json")
+          Compress-Archive -Path "package\Alcove" -DestinationPath "Alcove-v$v-windows.zip" -CompressionLevel Optimal
+          Get-Item "Alcove-v$v-windows.zip" | Format-Table Name, Length
+
+      - name: Test updating from inside the app, and --quit
+        shell: pwsh
+        run: ./tools/updates/test-update.ps1 -Package "package\Alcove" -Zip "Alcove-v${{ steps.ver.outputs.version }}-windows.zip" -Version "${{ steps.ver.outputs.version }}" -Exe "Alcove.exe" -Prefix "ALCOVE"
+
+      - name: Keep the Windows build
+        if: always()
+        shell: pwsh
+        run: Compress-Archive -Path "selftest-shots\*" -DestinationPath "selftest-screenshots.zip"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows
+          retention-days: 3
+          path: |
+            Alcove-v${{ steps.ver.outputs.version }}-windows.zip
+            selftest-screenshots.zip
+
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.0
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Read the version
+        id: ver
+        run: |
+          v=$(grep -m1 '^version' pubspec.yaml | sed -E 's/^version *: *([0-9.]+).*/\1/')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Signing key
+        env:
+          KEY_B64: ${{ secrets.ALCOVE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY_B64" ]; then
+            echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/alcove.jks"
+            echo "ALCOVE_KEYSTORE=$RUNNER_TEMP/alcove.jks" >> "$GITHUB_ENV"
+            echo "Signing with Alcove's release key"
+          else
+            # A throwaway key would stop later updates installing over this one.
+            echo "::error::The release key isn't set (secrets ALCOVE_KEYSTORE_B64 and ALCOVE_KEYSTORE_PASSWORD), so no APK is made."
+            exit 1
+          fi
+
+      - name: Build the APK (for 64-bit ARM phones, like the Honor Magic V3)
+        env:
+          ALCOVE_KEYSTORE_PASSWORD: ${{ secrets.ALCOVE_KEYSTORE_PASSWORD }}
+        run: |
+          flutter build apk --release --target-platform android-arm64 --dart-define=ALCOVE_VERSION=${{ steps.ver.outputs.version }}
+          cp build/app/outputs/flutter-apk/app-release.apk "Alcove-v${{ steps.ver.outputs.version }}-android.apk"
+          ls -la Alcove-v*-android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          retention-days: 3
+          path: Alcove-v${{ steps.ver.outputs.version }}-android.apk
+
+  # Nothing is published until the version reaches 1.0.0.
+  release:
+    needs: [windows, android]
+    if: ${{ !startsWith(needs.windows.outputs.version, '0.') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v="v${{ needs.windows.outputs.version }}"
+          if gh release view "$v" >/dev/null 2>&1; then
+            echo "Release $v already exists. Raise the version in pubspec.yaml to publish a new one."
+            exit 0
+          fi
+          ls -la out
+          gh release create "$v" out/Alcove-${v}-windows.zip out/Alcove-${v}-android.apk out/selftest-screenshots.zip \
+            --title "Alcove $v" --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA"

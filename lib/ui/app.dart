@@ -75,7 +75,9 @@ class _Stage extends StatelessWidget {
   const _Stage({this.split = false});
   final bool split;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: Nav.I, builder: (c, _) => _show(c));
+
+  Widget _show(BuildContext context) {
     final n = Nav.I, r = n.reading;
     if (split && r != null) {
       return Row(children: [
@@ -84,7 +86,7 @@ class _Stage extends StatelessWidget {
         Expanded(child: ReaderView(r, beside: true)),
       ]);
     }
-    return Stack(children: [
+    return Stack(fit: StackFit.expand, children: [
       Offstage(offstage: r != null, child: TickerMode(enabled: r == null, child: ExcludeFocus(excluding: r != null, child: KeyedSubtree(key: ValueKey(n.page), child: pageFor(n.page))))),
       if (r != null) Positioned.fill(child: ReaderView(r)),
     ]);
@@ -247,7 +249,9 @@ class _DeskShellState extends State<DeskShell> {
 class TitleStrip extends StatelessWidget {
   const TitleStrip({super.key});
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => ListenableBuilder(listenable: Nav.I, builder: (_, _) => _strip());
+
+  Widget _strip() => GestureDetector(
     onDoubleTap: () async => await windowManager.isMaximized() ? windowManager.unmaximize() : windowManager.maximize(),
     child: DragToMoveArea(
       child: Container(
@@ -304,7 +308,7 @@ class Masthead extends StatelessWidget {
   const Masthead({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([Store.I, Feeds.I, Saver.I]),
+    listenable: Listenable.merge([Nav.I, Store.I, Feeds.I, Saver.I]),
     builder: (_, _) {
       final n = Store.I.inboxCounts(), s = Saver.I;
       Widget item(PageId p, String label, {String badge = '', bool hot = false}) {
@@ -374,7 +378,7 @@ class StatusLine extends StatelessWidget {
   const StatusLine({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([Jobs.I, Saver.I]),
+    listenable: Listenable.merge([Nav.I, Jobs.I, Saver.I]),
     builder: (_, _) {
       final j = Jobs.I.current, s = Saver.I, saving = s.busy || (s.waiting > 0 && s.started);
       Widget run(String name, String detail, double? f, Duration el, Duration? left, bool paused, int? stalled, List<Widget> buttons) => Expanded(
@@ -551,7 +555,7 @@ class PhoneBar extends StatelessWidget {
   const PhoneBar({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([Store.I, SyncClient.I, Saver.I]),
+    listenable: Listenable.merge([Nav.I, Store.I, SyncClient.I, Saver.I]),
     builder: (_, _) {
       final fresh = Store.I.inboxCounts().fresh, bad = Saver.I.asking;
       Widget b(PageId? p, String label, IconData icon, {int n = 0}) {

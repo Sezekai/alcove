@@ -66,6 +66,13 @@ class Look extends ChangeNotifier {
   void change(void Function() f) {
     f();
     notifyListeners();
+    // Colours and sizes are read everywhere, so everything on the screen is drawn again.
+    void again(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(again);
+    }
+
+    WidgetsBinding.instance.rootElement?.visitChildren(again);
     _t?.cancel();
     _t = Timer(const Duration(milliseconds: 300), () {
       try {

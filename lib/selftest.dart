@@ -141,7 +141,7 @@ Future<void> _shots() async {
   lk.change(() => lk.toneId = 'paper');
   n.go(PageId.front);
   await _shot('${pre}front-morning', 1200);
-  n.open(Reading.item(all.firstWhere((i) => i.kind == 'article').uid));
+  n.open(Reading.item(all.firstWhere((i) => i.kind == 'article' && i.isSaved).uid));
   await _shot('${pre}article-morning');
   lk.change(() => lk.toneId = 'night');
   n.back();
@@ -270,9 +270,10 @@ Future<void> _pc() async {
   check(await _until(mine, seconds: 200), 'PC: a page saved on the phone arrived, with its files');
   final i = Store.I.byUrl('https://phone.example/saved-on-the-bus');
   check(i != null && Store.I.files(i).readingBody().contains('images/'), 'PC: it can be read here');
-  check(Store.I.byUrl('https://frames.example/colour-script')?.fav ?? false, 'PC: the phone\'s favourite arrived');
-  check(Store.I.inboxCounts().skipped >= 3, 'PC: what the phone skipped is skipped here');
-  final t = Store.I.list(Query()..kinds['thread'] = true).where((x) => x.url.contains('phone')).firstOrNull;
+  check(await _until(() => Store.I.byUrl('https://frames.example/colour-script')?.fav ?? false, seconds: 60), 'PC: the phone\'s favourite arrived');
+  check(await _until(() => Store.I.inboxCounts().skipped >= 3, seconds: 30), 'PC: what the phone skipped is skipped here');
+  await _until(() => Store.I.byUrl('https://phone.example/threads/night-buses.5/')?.onThisDevice ?? false, seconds: 30);
+  final t = Store.I.byUrl('https://phone.example/threads/night-buses.5/');
   check(t != null && Store.I.threads.total(t.uid) == 120 && Store.I.files(t).has('page-003.html'), 'PC: a thread saved on the phone arrived, and its pages were written');
   await _shot('sync-pc-library');
   // Changes on the PC for the phone's second look.

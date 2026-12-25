@@ -1,7 +1,7 @@
 name: alcove
 description: "Alcove: an offline library of saved pages, forum threads and posts, with news and newsletters"
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.9.0+9
 
 environment:
   sdk: ^3.14.0

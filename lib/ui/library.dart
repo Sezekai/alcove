@@ -6,6 +6,7 @@ import '../core/platform.dart';
 import '../core/saver.dart';
 import '../core/settings.dart';
 import '../core/store.dart';
+import '../core/sync.dart';
 import 'actions.dart';
 import 'nav.dart';
 import 'pic.dart';
@@ -182,7 +183,7 @@ class _LibraryPageState extends State<LibraryPage> {
       if (i.isSaved && !i.onThisDevice) Text(isPhone ? 'On the PC · ${humanSize(i.size)}' : 'On the phone, not here yet', style: ts(size: lk.uiSize - 1, c: tk.sec, w: FontWeight.w600)),
       if (i.mode == 'text' && i.onThisDevice) Text('Text only', style: ts(size: lk.uiSize - 1, c: tk.sec, w: FontWeight.w600)),
       if (i.dead) Text('Gone from the web', style: ts(size: lk.uiSize - 1, c: lk.warn, w: FontWeight.w600)),
-      if (isPhone && i.onThisDevice && Store.I.db.kv('sent:${i.uid}') != i.here) Text('Not on the PC yet', style: ts(size: lk.uiSize - 1, c: lk.warn, w: FontWeight.w600)),
+      if (isPhone && SyncClient.I.paired && i.onThisDevice && Store.I.db.kv('sent:${i.uid}') != i.here) Text('Not on the PC yet', style: ts(size: lk.uiSize - 1, c: lk.warn, w: FontWeight.w600)),
     ]);
   }
 
@@ -270,7 +271,16 @@ class _Panel extends StatelessWidget {
   final double side;
   @override
   Widget build(BuildContext context) {
-    final folders = Store.I.folders(), tags = Store.I.tags(), sites = Store.I.sites();
+    // A folder inside another shows under it, even when the outer one holds nothing itself.
+    final had = Map.fromEntries(Store.I.folders().map((e) => MapEntry(e.$1, e.$2)));
+    for (final f in had.keys.toList()) {
+      final parts = f.split(' / ');
+      for (var k = 1; k < parts.length; k++) {
+        had.putIfAbsent(parts.take(k).join(' / '), () => 0);
+      }
+    }
+    final folders = had.entries.map((e) => (e.key, e.value)).toList()..sort((a, b) => a.$1.toLowerCase().compareTo(b.$1.toLowerCase()));
+    final tags = Store.I.tags(), sites = Store.I.sites();
     Widget head(String s) => Padding(padding: const EdgeInsets.only(top: 20, bottom: 6), child: Text(s, style: hs(19)));
     Widget row(String label, bool? v, VoidCallback tap, {String no = '', int? n, double indent = 0}) => Hover(
       onTap: tap,
@@ -292,7 +302,7 @@ class _Panel extends StatelessWidget {
           for (final e in Query.flagNames.entries) row(e.value.$1, q.flags[e.key], () => redo(() => Query.cycle(q.flags, e.key)), no: e.value.$2),
           head(' Kind'),
           for (final e in Query.kindNames.entries) row(e.value, q.kinds[e.key], () => redo(() => Query.cycle(q.kinds, e.key))),
-          if (folders.isNotEmpty) ...[head(' Folders'), for (final (f, n) in folders) row(f.split(' / ').last, q.folder == f ? true : null, () => redo(() => q.folder = q.folder == f ? '' : f), n: n, indent: (f.split(' / ').length - 1) * 14)],
+          if (folders.isNotEmpty) ...[head(' Folders'), for (final (f, n) in folders) row(f.split(' / ').last, q.folder == f ? true : null, () => redo(() => q.folder = q.folder == f ? '' : f), n: n == 0 ? null : n, indent: (f.split(' / ').length - 1) * 14)],
           if (tags.isNotEmpty) ...[head(' Tags'), for (final (t, n) in tags) row(t, q.tags[t], () => redo(() => Query.cycle(q.tags, t)), n: n)],
           if (sites.isNotEmpty) ...[head(' Sites'), for (final (s, n) in sites.take(60)) row(s, q.sites[s], () => redo(() => Query.cycle(q.sites, s)), n: n)],
         ],

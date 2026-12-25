@@ -174,7 +174,7 @@ class Samples {
     await post('https://x.com/mira_k/status/2104587230295597999', 'Finished the last page this morning.', 6, photos: 1, replies: 3);
     await video('https://www.youtube.com/watch?v=abcdefghijk', 'A year in one window', 21);
     Store.I.add('https://shop.example/desk-lamp', title: 'Brass desk lamp, small', linkOnly: true, tags: ['wishlist'], source: 'typed');
-    final a = Store.I.list(Query()..kinds['article'] = true);
+    final a = Store.I.list(Query()..kinds['article'] = true..flags['saved'] = true);
     Store.I.set(a.first.uid, {'fav': 1, 'place': {'at': 0.42, 'when': nowMs()}});
     Store.I.set(a.last.uid, {'read': 1, 'note': 'Good on why empty space matters. Compare with the harbour piece.'});
     Store.I.changed();

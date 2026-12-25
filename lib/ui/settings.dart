@@ -41,21 +41,23 @@ class _SettingsPageState extends State<SettingsPage> {
   static String at = 'saving';
   @override
   Widget build(BuildContext context) {
-    if (Nav.I.settingsAt.isNotEmpty) {
-      at = Nav.I.settingsAt;
-      Nav.I.settingsAt = '';
-    }
     final tabs = [('saving', 'Saving', null), ('bookmarks', 'Bookmarks', null), ('phone', isPhone ? 'Connection' : 'Phone', null), ('news', 'News', null), ('look', 'Look', null), ('storage', 'Storage', null), ('about', 'About', null)];
     return ListenableBuilder(
-      listenable: Listenable.merge([st, Look.I, Raindrop.I.connected ? Store.I : st, SyncServer.I, SyncClient.I]),
-      builder: (_, _) => PageScroll(width: 820, children: [
+      listenable: Listenable.merge([st, Look.I, Nav.I, Store.I, SyncServer.I, SyncClient.I]),
+      builder: (_, _) {
+        if (Nav.I.settingsAt.isNotEmpty) {
+          at = Nav.I.settingsAt;
+          Nav.I.settingsAt = '';
+        }
+        return PageScroll(width: 820, children: [
         Text('Settings', style: hs(isPhone ? 30 : 38)),
         const SizedBox(height: 10),
         Tabs(value: at, big: true, items: [for (final (a, b, c) in tabs) (a, b, c)], onChange: (v) => setState(() => at = v)),
         const Rule(double_: true),
         const SizedBox(height: 10),
         ...switch (at) { 'bookmarks' => _bookmarks(), 'phone' => isPhone ? _connection() : _phone(), 'news' => _news(), 'look' => _look(), 'storage' => [const StorageList()], 'about' => _about(), _ => _saving() },
-      ]),
+        ]);
+      },
     );
   }
 

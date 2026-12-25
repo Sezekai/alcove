@@ -16,6 +16,7 @@ import '../core/urls.dart';
 import 'browser.dart';
 import 'nav.dart';
 import 'pic.dart';
+import 'reader.dart' show textPanel;
 import 'widgets.dart';
 
 /// Saves a link the user gave (typed, shared, or pressed in a page).
@@ -212,6 +213,7 @@ Future<void> itemMenu(BuildContext c, Item i, {Offset? at}) async {
     if (!thread && i.isSaved) MenuRow('again', 'Save again', icon: Icons.refresh, note: 'Replaces the saved copy with how it is now'),
     if (i.kind == 'article' && i.isSaved && i.meta['phone'] != true) MenuRow('phone', 'Also save its phone version', icon: Icons.phone_android),
     if (i.dead) MenuRow('archive', 'Save the Internet Archive\'s copy', icon: Icons.account_balance_outlined),
+    if (isPhone) MenuRow('text size', 'Text size and font', icon: Icons.text_fields, line: true),
     MenuRow('fav', i.fav ? 'Not a favourite' : 'Favourite', icon: i.fav ? Icons.star : Icons.star_outline, line: true),
     MenuRow('read', i.read ? 'Mark unread' : 'Mark read', icon: i.read ? Icons.radio_button_unchecked : Icons.check_circle_outline),
     MenuRow('tags', 'Tags…', icon: Icons.sell_outlined, note: i.tags.join(', ')),
@@ -244,6 +246,8 @@ Future<void> itemMenu(BuildContext c, Item i, {Offset? at}) async {
       await followDialog(c, i);
     case 'archive':
       await saveFromArchive(i);
+    case 'text size':
+      await textPanel(c);
     case 'fav':
       Store.I.toggleFav(i);
     case 'read':
