@@ -1,0 +1,39 @@
+name: Android test in an emulator
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [android-test]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: 3.50.0, cache: true }
+      - run: |
+          b() { flutter build apk --release --target-platform android-x64 "${@:2}" && cp build/app/outputs/flutter-apk/app-release.apk $1.apk; }
+          b save --dart-define=ALCOVE_SELFTEST=save
+          b real --dart-define=ALCOVE_SELFTEST=real "--dart-define=ALCOVE_LINKS=https://www.resetera.com/threads/grand-theft-auto-vi-%E2%80%93-review-thread.1690751/ https://arstechnica.com/gadgets/ https://x.com/postweaboo/status/2104587230295597447 https://www.tiktok.com/@brennatalkstoomuch/video/7458017484898258222 https://en.wikipedia.org/wiki/Alcove_(architecture)"
+          b app --dart-define=ALCOVE_VERSION=0.9.0
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash tools/android_test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android-shots, path: shots, retention-days: 2 }

@@ -30,7 +30,9 @@ import 'ui/widgets.dart';
 ///  save   saves from a small site of its own with the real browser
 ///  real   saves the pages in ALCOVE_LINKS from the real web
 ///  pc / phone   the two sides of the sync test
-final String mode = Platform.environment['ALCOVE_SELFTEST'] ?? 'shots';
+/// (An Android build is told with --dart-define, since a phone has no environment to set.)
+const builtIn = String.fromEnvironment('ALCOVE_SELFTEST');
+final String mode = builtIn.isNotEmpty ? builtIn : Platform.environment['ALCOVE_SELFTEST'] ?? 'shots';
 
 bool ok = true;
 final StringBuffer _out = StringBuffer();
@@ -70,8 +72,10 @@ Future<void> runSelftest() async {
   }
   final r = 'SELFTEST ${ok ? 'PASSED' : 'FAILED'}\n$_out\n--- log ---\n${AppLog.I.lines.join('\n')}';
   File(p.join(AppPaths.I.logs, 'selftest.txt')).writeAsStringSync(r);
-  // ignore: avoid_print
-  print(r);
+  for (final l in r.split('\n')) {
+    // ignore: avoid_print
+    print('SELFTEST| $l');
+  }
   await end(ok ? 0 : 1);
 }
 
@@ -234,7 +238,8 @@ Future<void> _save() async {
 
 Future<void> _real() async {
   await _tools();
-  final links = (Platform.environment['ALCOVE_LINKS'] ?? '').split(RegExp(r'\s+')).where((l) => l.startsWith('http')).toList();
+  if (Platform.isAndroid) await _wait(500);
+  final links = (builtIn.isEmpty ? Platform.environment['ALCOVE_LINKS'] ?? '' : const String.fromEnvironment('ALCOVE_LINKS')).split(RegExp(r'\s+')).where((l) => l.startsWith('http')).toList();
   Saver.I.start();
   final made = [for (final l in links) Store.I.add(l)];
   for (final i in made) {

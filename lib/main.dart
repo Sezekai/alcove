@@ -43,7 +43,7 @@ const _native = MethodChannel('alcove');
 
 Future<void> main(List<String> args) async {
   final env = Platform.environment;
-  final selftest = args.contains('--selftest') || env['ALCOVE_SELFTEST'] != null;
+  final selftest = args.contains('--selftest') || env['ALCOVE_SELFTEST'] != null || builtIn.isNotEmpty;
   final updateTest = args.contains('--selftest-update');
   // "Alcove.exe --quit" asks the copy that's running to close properly (Tether
   // uses it before an update), and never opens a window itself.
