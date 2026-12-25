@@ -153,6 +153,8 @@ void main() {
     bool s(String a, String b) => Feeds.same(Feeds.keyWords(a), Feeds.keyWords(b));
     expect(s('Silver Harbor remake launches on PC in March', 'Silver Harbor remake coming to PC this March'), true);
     expect(s('Silver Harbor remake launches on PC in March', 'Studio Marigold opens new office in Kyoto'), false);
+    expect(s("James' most anticipated PC games for 2027", 'The Most Anticipated Anime of Winter 2027'), false);
+    expect(s('Firefly Wedding Season 2 Anime Announced for 2027', 'Firefly Wedding Anime Gets 2nd Season in 2027'), true);
     expect(s('Attack on Titan returns to cinemas', 'Attack on city hall under investigation'), false);
   });
 

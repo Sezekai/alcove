@@ -288,18 +288,19 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
 
   /* ---- the same story from several places ---- */
 
-  static const _dull = {'the', 'a', 'an', 'of', 'to', 'in', 'on', 'for', 'and', 'is', 'are', 'with', 'at', 'by', 'from', 'as', 'its', 'it', 'be', 'will', 'has', 'have', 'after', 'new', 'now', 'this', 'that', 'you', 'your', 'how', 'why', 'what', 'more', 'over', 'out', 'up', 'but', 'not', 'get', 'gets', 'was', 'his', 'her', 'their', 'first', 'says', 'review', 'news', 'trailer', 'video', 'watch', 'best', 'all', 'here', 'can', 'just', 'game', 'games', 'anime', 'manga', 'movie', 'film', 'season', 'series', 'release', 'date', 'reveals', 'announced', 'announces'};
+  static const _dull = {'the', 'a', 'an', 'of', 'to', 'in', 'on', 'for', 'and', 'is', 'are', 'with', 'at', 'by', 'from', 'as', 'its', 'it', 'be', 'will', 'has', 'have', 'after', 'new', 'now', 'this', 'that', 'you', 'your', 'how', 'why', 'what', 'more', 'over', 'out', 'up', 'but', 'not', 'get', 'gets', 'was', 'his', 'her', 'their', 'first', 'says', 'review', 'news', 'trailer', 'video', 'watch', 'best', 'all', 'here', 'can', 'just', 'game', 'games', 'anime', 'manga', 'movie', 'film', 'season', 'series', 'release', 'date', 'reveals', 'reveal', 'announced', 'announces', 'most', 'anticipated', 'top', 'official', 'officially', 'streams', 'year', 'years', 'winter', 'spring', 'summer', 'autumn', 'fall', 'favorite', 'favourite', 'guide', 'every', 'part', '2nd', '3rd'};
 
   static Set<String> keyWords(String title) => {
     for (final m in RegExp(r"[\p{L}\p{N}]+", unicode: true).allMatches(title.toLowerCase().replaceAll(RegExp(r"['’]s\b"), '')))
-      if (m[0]!.length > 1 && !_dull.contains(m[0])) m[0]!,
+      if (m[0]!.length > 1 && !_dull.contains(m[0]) && !RegExp(r'^(19|20)\d\d$').hasMatch(m[0]!)) m[0]!,
   };
 
   /// Two headlines about the same thing share most of their telling words.
   static bool same(Set<String> a, Set<String> b) {
-    if (a.length < 3 || b.length < 3) return false;
-    final n = a.intersection(b).length;
-    return n >= 3 && n / (a.length < b.length ? a.length : b.length) >= 0.6;
+    final n = a.intersection(b).length, small = a.length < b.length ? a.length : b.length, big = a.length < b.length ? b.length : a.length;
+    // Short headlines have to share everything ("Firefly Wedding" and nothing much else).
+    if (small == 2) return n == 2 && big <= 4;
+    return n >= 3 && n / small >= 0.6;
   }
 
   void _group() {
@@ -319,7 +320,7 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
           }
         }
         for (final e in near.entries) {
-          if (e.value >= 3 && at - groups[e.key].first < 2 * 86400000 && same(w, groups[e.key].words)) {
+          if (e.value >= 2 && at - groups[e.key].first < 2 * 86400000 && same(w, groups[e.key].words)) {
             g = e.key;
             break;
           }
