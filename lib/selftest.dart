@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import 'core/adblock.dart';
+import 'core/catalog.dart';
 import 'core/feeds.dart';
 import 'core/item_files.dart';
 import 'core/jobs.dart';
@@ -289,6 +290,35 @@ Future<void> _real() async {
     await _shot('real-${made.indexOf(i) + 1}-${x.site.split('.').first}', 1800);
     Nav.I.back();
   }
+  await _realNews();
+}
+
+/// Real feeds: found from a site's address, fetched, grouped, and one short story fetched whole.
+Future<void> _realNews() async {
+  final f = await Feeds.find('gematsu.com');
+  check(f.isNotEmpty, 'a feed was found from a site\'s address (${f.map((x) => x.url)})');
+  for (final s in suggestions.where((s) => s.url.isNotEmpty)) {
+    Store.I.db.put('feeds', Feeds.idFor(s.url), {'url': s.url, 'title': s.title, 'section': s.section, 'site': s.page, 'kind': s.letter ? 'letter' : 'feed', 'added': 1});
+  }
+  Feeds.I.refresh(force: true);
+  await _until(() => Jobs.I.current == null && Jobs.I.queue.isEmpty, seconds: 180);
+  final bad = Feeds.I.feeds().where((x) => x.error.isNotEmpty).map((x) => '${x.title}: ${x.error}').toList(), l = Feeds.I.stories(limit: 5000);
+  check(l.length > 200 && bad.length <= 4, '${l.length} stories, ${l.where((s) => s.also.isNotEmpty).length} from several places. Not answering: $bad');
+  _out.writeln('  grouped: ${l.where((s) => s.also.isNotEmpty).take(8).map((s) => '"${s.title}" + ${s.also.map((x) => '"${x.title}"').join(', ')}').join('\n    ')}');
+  Nav.I.go(PageId.front);
+  await _shot('real-news', 9000);
+  var whole = 0;
+  final short = l.where((s) => Feeds.I.isShort(s) && s.kind != 'letter').toList();
+  for (final s in {for (final x in short) x.feed: x}.values.take(6)) {
+    try {
+      final h = await Feeds.I.fetchFull(s);
+      whole++;
+      _out.writeln('  whole article from ${s.feedTitle}: ${h.length} letters');
+    } catch (e) {
+      _out.writeln('  not from ${s.feedTitle}: $e');
+    }
+  }
+  check(whole >= 3, 'whole articles fetched for short feeds ($whole of 6)');
 }
 
 /* ---- the PC and the phone together ---- */
