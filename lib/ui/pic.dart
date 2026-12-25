@@ -21,6 +21,9 @@ class Thumbs {
   static final Map<String, File?> _have = {};
   static int _running = 0;
 
+  /// Why a picture didn't come, and when. It's asked for again after five minutes.
+  static final Map<String, (String, DateTime)> why = {};
+
   static String pathOf(String url) => p.join(AppPaths.I.thumbs, sha1.convert(url.codeUnits).toString().substring(0, 24));
 
   static File? now(String url) {
@@ -29,7 +32,13 @@ class Thumbs {
     return f.existsSync() ? _have[url] = f : null;
   }
 
-  static bool failed(String url) => _have.containsKey(url) && _have[url] == null;
+  static bool failed(String url) {
+    if (!_have.containsKey(url) || _have[url] != null) return false;
+    final w = why[url];
+    if (w != null && DateTime.now().difference(w.$2).inMinutes < 5) return true;
+    _have.remove(url);
+    return false;
+  }
 
   static Future<File?> get(String url) => _busy[url] ??= () {
     final c = Completer<File?>();
@@ -61,7 +70,13 @@ class Thumbs {
   }
 
   static Future<File?> _fetch(String url) async {
-    if (!url.startsWith('http') || !AppPaths.I.ensureCache()) return null;
+    File? no(String reason) {
+      why[url] = (reason, DateTime.now());
+      return null;
+    }
+
+    if (!url.startsWith('http')) return no('not a web address');
+    if (!AppPaths.I.ensureCache()) return no('the cache folder can\'t be used');
     final c = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10)
       ..userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
@@ -69,18 +84,18 @@ class Thumbs {
       final req = await c.getUrl(Uri.parse(url));
       req.headers.set(HttpHeaders.acceptHeader, 'image/webp,image/*;q=0.8');
       final r = await req.close().timeout(const Duration(seconds: 20));
-      if (r.statusCode != 200) return null;
+      if (r.statusCode != 200) return no('the site answered ${r.statusCode}');
       final b = <int>[];
       await for (final x in r.timeout(const Duration(seconds: 20))) {
         b.addAll(x);
-        if (b.length > 20 << 20) return null;
+        if (b.length > 20 << 20) return no('over 20 MB');
       }
-      if (ItemFiles.extFor('', url, b).isEmpty) return null;
+      if (ItemFiles.extFor('', url, b).isEmpty) return no('not a picture: ${r.headers.contentType}, ${b.length} bytes');
       final f = File(pathOf(url));
       await writeFileSafely(f.path, b);
       return f;
-    } catch (_) {
-      return null;
+    } catch (e) {
+      return no('$e');
     } finally {
       c.close(force: true);
     }

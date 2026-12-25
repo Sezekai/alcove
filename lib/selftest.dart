@@ -24,6 +24,7 @@ import 'test_site.dart';
 import 'ui/app.dart' show PhoneShell;
 import 'ui/browser.dart';
 import 'ui/nav.dart';
+import 'ui/pic.dart';
 import 'ui/widgets.dart';
 
 /// The self-test of the built app. What it does depends on ALCOVE_SELFTEST:
@@ -310,6 +311,15 @@ Future<void> _realNews() async {
   _out.writeln('  grouped: ${l.where((s) => s.also.isNotEmpty).take(8).map((s) => '"${s.title}" + ${s.also.map((x) => '"${x.title}"').join(', ')}').join('\n    ')}');
   Nav.I.go(PageId.front);
   await _shot('real-news', 9000);
+  final pics = l.where((s) => s.image.isNotEmpty).take(40).toList();
+  final came = await Future.wait(pics.map((s) => Thumbs.get(s.image).timeout(const Duration(seconds: 60), onTimeout: () => null)));
+  for (final (i, s) in pics.indexed) {
+    if (came[i] == null) _out.writeln('  no picture from ${s.feedTitle}: ${Thumbs.why[s.image]?.$1} ${s.image}');
+  }
+  final top = Feeds.I.stories(limit: 400).firstWhere((s) => s.title.contains(RegExp('Railgun')) && s.image.isNotEmpty, orElse: () => pics.first);
+  _out.writeln('  lead: ${top.image} now=${Thumbs.now(top.image)?.lengthSync()} why=${Thumbs.why[top.image]?.$1}');
+  await _shot('real-news-later', 3000);
+  check(came.nonNulls.length >= pics.length * 0.8, 'news pictures arrive (${came.nonNulls.length} of ${pics.length})');
   var whole = 0;
   final short = l.where((s) => Feeds.I.isShort(s) && s.kind != 'letter').toList();
   for (final s in {for (final x in short) x.feed: x}.values.take(6)) {

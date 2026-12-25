@@ -234,7 +234,7 @@ class LeadStory extends StatelessWidget {
   Widget build(BuildContext context) => Hover(
     onTap: () => openStory(s), onRight: (o) => storyMenu(context, s, o), onLong: () => storyMenu(context, s, null),
     builder: (h) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (s.image.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 14), child: AspectRatio(aspectRatio: 16 / 9, child: Pic(s.image))),
+      if (s.image.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 14), child: AspectRatio(aspectRatio: 16 / 9, child: Pic(s.image, fallback: NoPic(s.feedTitle, 'article')))),
       Text(s.title, style: hs(wide ? 40 : 30, h: 1.05, c: h ? tk.text : (s.read ? tk.sec : tk.text)).copyWith(decoration: h ? TextDecoration.underline : null, decorationThickness: 1)),
       const SizedBox(height: 9),
       if (s.summary.isNotEmpty) Text(s.summary, style: TextStyle(fontFamily: 'Source Serif', fontSize: wide ? 17 : 16, height: 1.5, color: tk.sec), maxLines: wide ? 5 : 3, overflow: TextOverflow.ellipsis),
@@ -259,7 +259,7 @@ class StoryRow extends StatelessWidget {
       return Container(
         width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 13), decoration: BoxDecoration(border: Border(bottom: BorderSide(color: tk.line))),
         child: tall
-            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [if (pic) Padding(padding: const EdgeInsets.only(bottom: 10), child: AspectRatio(aspectRatio: 16 / 9, child: Pic(s.image))), title, const SizedBox(height: 6), _by(s)])
+            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [if (pic) Padding(padding: const EdgeInsets.only(bottom: 10), child: AspectRatio(aspectRatio: 16 / 9, child: Pic(s.image, fallback: NoPic(s.feedTitle, 'article')))), title, const SizedBox(height: 6), _by(s)])
             : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [title, if (!pic && s.summary.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Text(s.summary, style: ts(c: tk.sec, size: lk.uiSize - 0.5), maxLines: 2, overflow: TextOverflow.ellipsis)), const SizedBox(height: 6), _by(s)])),
                 if (pic) Padding(padding: const EdgeInsets.only(left: 14), child: Pic(s.image, width: 104, height: 72)),
