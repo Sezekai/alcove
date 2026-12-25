@@ -1,5 +1,7 @@
 # App standards
 
+> Alcove's copy. Where Alcove differs, and why, is in PRODUCT.md ("Differences from the standards").
+
 Version 2 (December 2026: updates from inside the app and from Tether). How every new app behaves, stores its data, is built and is released. Its partner, DESIGN.md, says how the app looks. Each topic lives in only one of the two files; if anything ever seems to disagree, **this file wins**.
 
 These standards are for **new apps**, and for existing apps only when the owner decides to bring one in line. Never change an existing app to match these files unless the owner asks for that app.
