@@ -17,6 +17,7 @@ import 'log.dart';
 import 'model.dart';
 import 'paths.dart';
 import 'recycle.dart';
+import 'saver.dart';
 import 'settings.dart';
 import 'store.dart';
 
@@ -375,6 +376,15 @@ class SyncServer extends ChangeNotifier {
 /// After changes arrive: screens refresh, and what was removed elsewhere goes here too.
 Future<void> _touched(Map<String, Set<String>> t) async {
   if (t['items'] != null) await Store.I.afterRemoteRemovals(t['items']!);
+  if (!Platform.isAndroid && t['items'] != null) {
+    // Long threads the phone left for the PC.
+    for (final u in t['items']!) {
+      final i = Store.I.item(u);
+      if (i == null || i.meta['forPc'] != true) continue;
+      Store.I.setMeta(u, {'forPc': null}, quiet: true);
+      if (!i.isSaved) Saver.I.add(i, opts: {'ok': true});
+    }
+  }
   if (t['items'] != null || t['inbox'] != null) Store.I.changed();
   if (t['feeds'] != null || t['marks'] != null || t['prefs'] != null) Feeds.I.changed();
 }

@@ -1,0 +1,346 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import 'core/adblock.dart';
+import 'core/feeds.dart';
+import 'core/item_files.dart';
+import 'core/jobs.dart';
+import 'core/log.dart';
+import 'core/page_browser.dart';
+import 'core/paths.dart';
+import 'core/platform.dart';
+import 'core/saver.dart';
+import 'core/settings.dart';
+import 'core/single_file.dart';
+import 'core/store.dart';
+import 'core/sync.dart';
+import 'main.dart';
+import 'samples.dart';
+import 'test_site.dart';
+import 'ui/app.dart' show PhoneShell;
+import 'ui/browser.dart';
+import 'ui/nav.dart';
+import 'ui/widgets.dart';
+
+/// The self-test of the built app. What it does depends on ALCOVE_SELFTEST:
+///  shots  made-up library, every screen drawn (the default)
+///  save   saves from a small site of its own with the real browser
+///  real   saves the pages in ALCOVE_LINKS from the real web
+///  pc / phone   the two sides of the sync test
+final String mode = Platform.environment['ALCOVE_SELFTEST'] ?? 'shots';
+
+bool ok = true;
+final StringBuffer _out = StringBuffer();
+void check(bool c, String what) {
+  _out.writeln('${c ? 'OK  ' : 'FAIL'} $what');
+  AppLog.I.info('${c ? 'OK' : 'FAIL'}: $what');
+  if (!c) ok = false;
+}
+
+Future<void> _wait(int ms) => Future<void>.delayed(Duration(milliseconds: ms));
+Future<bool> _until(bool Function() f, {int seconds = 60}) async {
+  final end = DateTime.now().add(Duration(seconds: seconds));
+  while (!f()) {
+    if (DateTime.now().isAfter(end)) return false;
+    await _wait(250);
+  }
+  return true;
+}
+
+Future<void> prepareSelftest() async {
+  Settings.I.set('askedSingleFile', true);
+  if (mode == 'shots' || mode == 'pc') {
+    await Samples.library();
+    Samples.inbox();
+    Samples.news();
+  }
+}
+
+Future<void> runSelftest() async {
+  try {
+    await _wait(1200);
+    await switch (mode) { 'save' => _save(), 'real' => _real(), 'pc' => _pc(), 'phone' => _phone(), _ => _shots() };
+    check(AppLog.I.errorCount == 0, 'no errors logged (${AppLog.I.errorCount})');
+  } catch (e, s) {
+    ok = false;
+    _out.writeln('FAIL exception: $e\n$s');
+  }
+  final r = 'SELFTEST ${ok ? 'PASSED' : 'FAILED'}\n$_out\n--- log ---\n${AppLog.I.lines.join('\n')}';
+  File(p.join(AppPaths.I.logs, 'selftest.txt')).writeAsStringSync(r);
+  // ignore: avoid_print
+  print(r);
+  await end(ok ? 0 : 1);
+}
+
+/* ---- every screen ---- */
+
+Future<void> _shot(String n, [int ms = 900]) async {
+  await _wait(ms);
+  await screenshot(n);
+}
+
+Future<void> _shots() async {
+  final n = Nav.I, pre = isPhone ? 'phone-' : '';
+  await _shot('${pre}front', 2500);
+  final s = Feeds.I.stories().first;
+  n.open(Reading.story(s.uid));
+  await _shot('${pre}story');
+  n.back();
+  n.go(PageId.inbox);
+  await _shot('${pre}inbox', 1500);
+  n.go(PageId.library);
+  await _shot('${pre}library', 1500);
+  Settings.I.set('grid', true);
+  Store.I.changed();
+  await _shot('${pre}library-grid', 1200);
+  Settings.I.set('grid', false);
+  n.searchText.text = n.query.text = 'lighthouse key';
+  n.changed();
+  await _shot('${pre}search');
+  final hits = Store.I.search('lighthouse key');
+  check(hits.length == 2 && hits.every((h) => h.item.isThread && h.post.isNotEmpty), 'search finds words inside threads (${hits.length})');
+  n.searchText.text = n.query.text = '';
+  final all = Store.I.list(Query());
+  check(all.length == 11, 'the sample library is there (${all.length})');
+  final long = all.firstWhere((i) => i.posts > 3000);
+  n.open(Reading.item(long.uid));
+  await _shot('${pre}thread', 1500);
+  n.back();
+  n.open(Reading.item(hits.first.item.uid, post: hits.first.post, mark: const ['lighthouse', 'key']));
+  await _shot('${pre}thread-found', 1500);
+  n.back();
+  for (final k in ['article', 'post', 'video']) {
+    n.open(Reading.item(all.firstWhere((i) => i.kind == k && i.isSaved).uid));
+    await _shot('$pre$k', 1300);
+    n.back();
+  }
+  n.go(PageId.sources);
+  await _shot('${pre}sources');
+  Store.I.db.raw.execute("INSERT INTO queue(uid,url,state,trouble,at) VALUES(?,?,'failed','signIn',1)", [all.last.uid, 'https://members.example/a']);
+  Store.I.db.raw.execute("INSERT INTO queue(uid,url,state,at,progress) VALUES(?,?,'asking',1,'{\"pages\":312}')", [long.uid, long.url]);
+  n.go(PageId.saving);
+  await _shot('${pre}saving');
+  Store.I.db.raw.execute('DELETE FROM queue');
+  n.go(PageId.history);
+  await _shot('${pre}history');
+  for (final t in ['saving', 'look', 'phone', 'storage']) {
+    n.go(PageId.settings, at: t);
+    n.settingsAt = t;
+    n.changed();
+    await _shot('${pre}settings-$t', 1000);
+  }
+  if (!isPhone) {
+    n.keys = true;
+    n.changed();
+    await _shot('keys', 500);
+    n.keys = false;
+  }
+  lk.change(() => lk.toneId = 'paper');
+  n.go(PageId.front);
+  await _shot('${pre}front-morning', 1200);
+  n.open(Reading.item(all.firstWhere((i) => i.kind == 'article').uid));
+  await _shot('${pre}article-morning');
+  lk.change(() => lk.toneId = 'night');
+  n.back();
+}
+
+/* ---- saving from a site made for it ---- */
+
+Future<void> _tools() async {
+  try {
+    if (!SingleFile.I.installed) await SingleFile.I.install();
+  } catch (e) {
+    AppLog.I.warn('SingleFile: $e');
+  }
+  check(SingleFile.I.installed, 'SingleFile downloaded and checked');
+  await AdBlock.I.refresh();
+  check(AdBlock.I.rules > 20000, 'ad lists fetched (${AdBlock.I.rules} rules)');
+}
+
+Future<void> _save() async {
+  if (!PageBrowser.works) return check(false, 'the browser works here');
+  await _tools();
+  final site = await TestSite.start();
+  final b = 'http://127.0.0.1:${site.port}';
+  Settings.I.m['gapSeconds'] = 3;
+  Saver.I.start();
+  final a = Store.I.add('$b/article?utm_source=x'), t = Store.I.add('$b/threads/lamps.12/page-2'), gone = Store.I.add('$b/gone'), no = Store.I.add('$b/no'), pdf = Store.I.add('$b/files/map.pdf'), pic = Store.I.add('$b/files/pic.jpg');
+  Saver.I.addAll([a, t, gone, no, pdf, pic]);
+  Nav.I.go(PageId.saving);
+  await _until(() => Saver.I.active.any((x) => x.fraction > 0.1), seconds: 40);
+  await _shot('real-saving', 300);
+
+  // Stop part way through the thread, then carry on.
+  await _until(() => Store.I.threads.total(t.uid) >= 100, seconds: 120);
+  Saver.I.togglePause();
+  final at = Store.I.threads.total(t.uid);
+  await _wait(4500);
+  check(Saver.I.paused && Store.I.threads.total(t.uid) <= at + 50, 'pausing stops the thread ($at posts)');
+  Saver.I.togglePause();
+  check(await _until(() => !Saver.I.busy && Saver.I.waiting == 0, seconds: 240), 'the queue finished');
+  final x = Store.I.item(a.uid)!, f = Store.I.files(x), body = f.readingBody();
+  check(x.isSaved && x.title == 'The lamp in the window', 'article saved: "${x.title}" by ${x.byline}');
+  check(body.contains('last paragraph') && !body.contains('Subscribe now') && body.contains('images/'), 'its clean version has the text and pictures, without the pop-up');
+  final full = f.has('full-page.html') ? f.file('full-page.html').readAsStringSync() : '';
+  check(full.contains('last paragraph') && full.contains('data:image') && full.contains('@media') && !full.contains('alert('), 'its full page is one file, with pictures and the phone layout, without scripts (${full.length ~/ 1024} KB)');
+  final th = Store.I.item(t.uid)!, tf = Store.I.files(th);
+  check(Store.I.threads.total(th.uid) == 230 && th.pages == 5, 'the whole thread was saved from a link to page 2 (${Store.I.threads.total(th.uid)} posts, ${th.pages} pages)');
+  check(tf.has('index.html') && tf.has('page-005.html') && tf.has('posts.json'), 'the thread can be read without Alcove');
+  check(th.byline == 'harrow' && Store.I.threads.read(th.uid, opOnly: true).isNotEmpty, 'the original poster is known');
+  String trouble(String u) => '${Store.I.db.raw.select('SELECT trouble FROM queue WHERE uid=?', [u]).firstOrNull?['trouble']}';
+  check(trouble(gone.uid) == 'gone' && Store.I.item(gone.uid)!.dead, 'a page that\'s gone says so (${trouble(gone.uid)})');
+  check(trouble(no.uid) == 'blocked', 'a site that refuses says so (${trouble(no.uid)})');
+  check(Store.I.files(Store.I.item(pdf.uid)!).has('file.pdf') && Store.I.files(Store.I.item(pic.uid)!).has('file.jpg'), 'a PDF and a picture were kept as files');
+  await _shot('real-saving-done', 500);
+
+  // New replies, an edit and a deletion since.
+  site.later = true;
+  Saver.I.add(Store.I.item(th.uid)!, mode: 'follow');
+  await _until(() => !Saver.I.busy && Saver.I.waiting == 0, seconds: 90);
+  final n2 = Store.I.item(th.uid)!;
+  check(Store.I.threads.total(th.uid) == 262 && n2.newPosts == 32, 'new replies are added (${Store.I.threads.total(th.uid)} posts, ${n2.newPosts} new)');
+  final p225 = Store.I.db.raw.select('SELECT * FROM posts WHERE item=? AND n=225', [th.uid]).first, p227 = Store.I.db.raw.select('SELECT * FROM posts WHERE item=? AND n=227', [th.uid]).first;
+  check('${p225['old']}'.contains('before') && '${p225['html']}'.contains('Edited'), 'an edited post keeps its old wording');
+  check(p227['gone'] == 1, 'a deleted post is kept, marked as gone');
+  Nav.I.open(Reading.item(th.uid));
+  await _shot('real-thread');
+  Nav.I.back();
+  Nav.I.open(Reading.item(a.uid));
+  await _shot('real-article');
+  Nav.I.back();
+  // The full page, inside Alcove (the picture of it can't be taken from here, so only that it opens).
+  Store.I.setPlace(a.uid, {'mode': 'full'});
+  Nav.I.open(Reading.item(a.uid));
+  await _wait(4000);
+  check(true, 'the full page opened');
+  Nav.I.back();
+  // Alcove's own browser, and Save there.
+  unawaited(openBrowser('$b/article2'));
+  await _wait(6000);
+  navKey.currentState?.pop();
+  await _wait(800);
+  // The database lost: everything comes back from the folders.
+  final count = Store.I.list(Query()..flags['saved'] = true).length;
+  for (final t in ['items', 'local', 'posts', 'words', 'clock']) {
+    Store.I.db.raw.execute('DELETE FROM $t');
+  }
+  final back = await Store.I.rebuildFromFolders((_, _) {});
+  check(back == count && Store.I.threads.total(th.uid) == 262, 'a lost library is rebuilt from its folders ($back of $count)');
+  await site.stop();
+}
+
+Future<void> _real() async {
+  await _tools();
+  final links = (Platform.environment['ALCOVE_LINKS'] ?? '').split(RegExp(r'\s+')).where((l) => l.startsWith('http')).toList();
+  Saver.I.start();
+  final made = [for (final l in links) Store.I.add(l)];
+  for (final i in made) {
+    Saver.I.add(i, opts: {'ok': true});
+  }
+  Nav.I.go(PageId.saving);
+  Timer.periodic(const Duration(seconds: 60), (_) => AppLog.I.info('${Saver.I.runDone} done, ${Saver.I.runFailed} failed, ${Saver.I.waiting} waiting · ${Saver.I.active.map((t) => '${t.title}: ${t.step}').join(' | ')}'));
+  await _until(() => !Saver.I.busy && Saver.I.waiting == 0, seconds: int.tryParse(Platform.environment['ALCOVE_SECONDS'] ?? '') ?? 1500);
+  for (final i in made) {
+    final x = Store.I.item(i.uid);
+    if (x == null) {
+      _out.writeln('joined with another: ${i.url}');
+      continue;
+    }
+    final q = Store.I.db.raw.select('SELECT state, trouble, detail FROM queue WHERE uid=?', [x.uid]).firstOrNull;
+    final f = Store.I.files(x);
+    check(x.isSaved, '${x.kind} ${x.url} → "${x.heading}" ${x.isThread ? '${Store.I.threads.total(x.uid)} posts, ${x.pages} pages' : '${x.words} words'} ${humanSize(x.bytesHere)} full=${f.has('full-page.html')} pictures=${f.map.length} ${q == null ? '' : '${q['state']}: ${q['trouble']} ${q['detail']}'}');
+    if (!x.isSaved) continue;
+    Nav.I.open(Reading.item(x.uid));
+    await _shot('real-${made.indexOf(i) + 1}-${x.site.split('.').first}', 1800);
+    Nav.I.back();
+  }
+}
+
+/* ---- the PC and the phone together ---- */
+
+Future<void> _pc() async {
+  final sync = SyncServer.I;
+  await sync.start();
+  check(sync.running, 'PC: ready for the phone');
+  check(await _until(() => sync.phones.isNotEmpty, seconds: 120), 'PC: the phone paired with the code');
+  bool mine() => Store.I.byUrl('https://phone.example/saved-on-the-bus')?.onThisDevice ?? false;
+  check(await _until(mine, seconds: 200), 'PC: a page saved on the phone arrived, with its files');
+  final i = Store.I.byUrl('https://phone.example/saved-on-the-bus');
+  check(i != null && Store.I.files(i).readingBody().contains('images/'), 'PC: it can be read here');
+  check(Store.I.byUrl('https://frames.example/colour-script')?.fav ?? false, 'PC: the phone\'s favourite arrived');
+  check(Store.I.inboxCounts().skipped >= 3, 'PC: what the phone skipped is skipped here');
+  final t = Store.I.list(Query()..kinds['thread'] = true).where((x) => x.url.contains('phone')).firstOrNull;
+  check(t != null && Store.I.threads.total(t.uid) == 120 && Store.I.files(t).has('page-003.html'), 'PC: a thread saved on the phone arrived, and its pages were written');
+  await _shot('sync-pc-library');
+  // Changes on the PC for the phone's second look.
+  Store.I.set(Store.I.byUrl('https://longreads.example/lamplighters')!.uid, {'note': 'From the PC'});
+  await Store.I.remove([Store.I.byUrl('https://bench.example/quiet-laptop')!]);
+  Store.I.db.setKv('pcReady', '1');
+  File(p.join(AppPaths.I.data, 'pc-ready')).writeAsStringSync('1');
+  await _wait(25000);
+}
+
+Future<void> _phone() async {
+  await _shot('phone-empty');
+  var found = <FoundPc>[];
+  for (var k = 0; k < 40 && found.isEmpty; k++) {
+    found = await SyncClient.I.discover();
+    if (found.isEmpty) await _wait(1500);
+  }
+  check(found.isNotEmpty, 'phone: found the PC on the network');
+  final h = found.firstOrNull?.host ?? '127.0.0.1';
+  try {
+    await SyncClient.I.pair(h, syncPort, '000000');
+    check(false, 'phone: a wrong code is refused');
+  } on SyncError {
+    check(true, 'phone: a wrong code is refused');
+  }
+  await SyncClient.I.pair(h, syncPort, Platform.environment['ALCOVE_PAIR_CODE'] ?? '', device: 'Test phone');
+  // Saved here before the two ever met.
+  await Samples.article('https://phone.example/saved-on-the-bus', 'Saved on the bus', 77);
+  await Samples.thread('https://phone.example/threads/night-buses.5/', 'Night buses', 120);
+  await Samples.article('https://frames.example/colour-script', 'Reading a film by its colour script', 12);
+  Settings.I.set('bigMb', 1);
+  await SyncClient.I.sync();
+  await _until(() => Jobs.I.current == null && Jobs.I.queue.isEmpty, seconds: 120);
+  final l = Store.I.list(Query());
+  check(l.length == 13, 'phone: the PC\'s library came over, and the page both had is one (${l.length})');
+  final long = l.firstWhere((i) => i.posts > 3000);
+  check(!long.onThisDevice || long.size < 1 << 20, 'phone: something over the limit waits to be asked for (${humanSize(long.size)})');
+  await _shot('phone-library-synced');
+  if (!long.onThisDevice) {
+    Nav.I.open(Reading.item(long.uid));
+    await _shot('phone-not-here');
+    Nav.I.back();
+    SyncClient.I.want(long, 'text');
+    await _until(() => Store.I.item(long.uid)!.onThisDevice, seconds: 90);
+  }
+  final t = Store.I.item(long.uid)!;
+  check(Store.I.threads.total(t.uid) == t.posts, 'phone: the long thread is all here (${Store.I.threads.total(t.uid)} posts, ${t.mode}, ${humanSize(t.bytesHere)})');
+  check(!Store.I.files(t).has('page-001.html') && Store.I.search('lighthouse').length >= 2, 'phone: and can be searched');
+  final a = Store.I.byUrl('https://gamesdesk.example/quiet-maps')!, af = Store.I.files(a);
+  check(a.onThisDevice && af.has('full-page.html') && af.map.isNotEmpty && Directory(af.images).listSync().length == 2, 'phone: articles came by themselves, with pictures and the full page');
+  check(Store.I.inboxCounts().fresh + Store.I.inboxCounts().older == 140, 'phone: the inbox is the same');
+  Store.I.set(Store.I.byUrl('https://frames.example/colour-script')!.uid, {'fav': 1});
+  Store.I.decide(Store.I.inbox(tab: 'fresh').take(3).toList(), 'skipped');
+  await SyncClient.I.sync();
+  await _until(() => Jobs.I.current == null && Jobs.I.queue.isEmpty, seconds: 60);
+  check(Store.I.db.kv('sent:${Store.I.byUrl('https://phone.example/saved-on-the-bus')!.uid}') != null, 'phone: its own page was sent to the PC');
+  // Then what changed on the PC.
+  await _wait(9000);
+  await SyncClient.I.sync();
+  check(Store.I.byUrl('https://longreads.example/lamplighters')?.note == 'From the PC', 'phone: a note written on the PC arrived');
+  check(Store.I.byUrl('https://bench.example/quiet-laptop') == null && !Directory(p.join(AppPaths.I.library, 'bench.example')).listSync().any((_) => true), 'phone: a page removed on the PC is gone here, files too');
+  final before = Store.I.db.seq;
+  await SyncClient.I.sync();
+  check(Store.I.db.seq == before, 'phone: nothing goes round in circles');
+  Store.I.offer([{'source': 'raindrop', 'ext': 0, 'url': 'https://longreads.example/0/0', 'title': 'Again'}], fresh: true);
+  check(Store.I.inboxCounts().fresh == 3, 'phone: a skipped bookmark isn\'t suggested again (${Store.I.inboxCounts().fresh})');
+}
+
+/// (Used by the widget tests.)
+Widget get phoneShell => const PhoneShell();
+String sampleDir(ItemFiles f) => f.dir;

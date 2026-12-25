@@ -59,6 +59,12 @@ class PageBrowser {
     }
   }
 
+  static Future<void> clearSignIns() async {
+    await prepare();
+    await CookieManager.instance(webViewEnvironment: env).deleteAllCookies();
+    if (Platform.isAndroid) await WebStorageManager.instance().deleteAllData();
+  }
+
   static final Map<String, String> _js = {};
   static Future<String> asset(String n) async => _js[n] ??= await rootBundle.loadString('assets/js/$n');
 

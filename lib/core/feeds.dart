@@ -272,6 +272,11 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
     return n;
   }
 
+  void takeForTest(String feed, ParsedStory s) {
+    _take(feeds().firstWhere((f) => f.uid == feed), ParsedFeed('', '', [s]));
+    _group();
+  }
+
   void _tidy() {
     final cut = DateTime.now().subtract(Duration(days: Settings.I.keepDays)).millisecondsSinceEpoch;
     _db.raw.execute('DELETE FROM stories WHERE published<?', [cut]);

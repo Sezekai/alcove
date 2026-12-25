@@ -19,6 +19,7 @@ import 'widgets.dart';
 
 bool get canBrowse => PageBrowser.works;
 
+// ignore: deprecated_member_use
 Future<String?> pickFolder(String title) => FilePicker.getDirectoryPath(dialogTitle: title);
 
 /// Alcove's own browser: for signing in to a site, doing a "prove you're

@@ -28,8 +28,48 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    private var alcove: MethodChannel? = null
+    private var shared: String? = null
+
+    private fun textIn(i: Intent?): String? {
+        if (i?.action != Intent.ACTION_SEND) return null
+        val t = i.getStringExtra(Intent.EXTRA_TEXT) ?: return null
+        val s = i.getStringExtra(Intent.EXTRA_SUBJECT) ?: ""
+        i.action = Intent.ACTION_MAIN // handled once, not again when the screen turns
+        return "$s\n$t"
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        textIn(intent)?.let { alcove?.invokeMethod("shared", it) }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        shared = textIn(intent)
+        alcove = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "alcove")
+        alcove!!.setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "shared" -> { result.success(shared); shared = null }
+                    "work" -> {
+                        WorkService.show(this, call.argument<String>("title") ?: "Alcove", call.argument<String>("text") ?: "", call.argument<Int>("percent") ?: -1)
+                        result.success(true)
+                    }
+                    "workDone" -> { WorkService.stop(this); result.success(true) }
+                    "tell" -> { WorkService.tell(this, call.argument<String>("title") ?: "Alcove", call.argument<String>("text") ?: ""); result.success(true) }
+                    "askNotify" -> {
+                        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+                        }
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("alcove", e.message, null)
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app_updater").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
