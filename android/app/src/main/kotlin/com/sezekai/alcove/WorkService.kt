@@ -51,6 +51,8 @@ class WorkService : Service() {
             manager(c).createNotificationChannel(NotificationChannel("news", "News", NotificationManager.IMPORTANCE_LOW))
             val open = PendingIntent.getActivity(c, 0, c.packageManager.getLaunchIntentForPackage(c.packageName), PendingIntent.FLAG_IMMUTABLE)
             val b = Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_note).setContentTitle(title).setContentText(text).setContentIntent(open).setOnlyAlertOnce(true)
+            // Shown at once; Android otherwise waits ten seconds.
+            if (channel == "work" && Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             if (channel == "work") b.setOngoing(true).setProgress(100, if (percent < 0) 0 else percent, percent < 0) else b.setAutoCancel(true)
             return b.build()
         }

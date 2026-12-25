@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/jobs.dart';
 import '../core/platform.dart';
+import '../core/saver.dart';
 import 'look.dart';
 import 'smooth.dart';
 
@@ -636,7 +637,7 @@ class ToastLayer extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Toasts.I,
     builder: (_, _) => Positioned(
-      right: 14, left: isPhone ? 14 : null, bottom: isPhone ? 92 : 50,
+      right: 14, left: isPhone ? 14 : null, bottom: isPhone ? (Saver.I.busy || Jobs.I.current != null ? 172 : 92) + MediaQuery.paddingOf(context).bottom : 50,
       child: Material(
         type: MaterialType.transparency,
         child: Column(
