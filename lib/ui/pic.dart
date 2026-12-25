@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -17,7 +16,7 @@ import 'widgets.dart';
 
 /// Small pictures for lists and the news, kept in the cache folder.
 class Thumbs {
-  static final Queue<(String, Completer<File?>)> _q = Queue();
+  static final List<(String, Completer<File?>)> _q = [], _asked = [];
   static final Map<String, Future<File?>> _busy = {};
   static final Map<String, File?> _have = {};
   static int _running = 0;
@@ -34,15 +33,22 @@ class Thumbs {
 
   static Future<File?> get(String url) => _busy[url] ??= () {
     final c = Completer<File?>();
-    // The newest request first: that's what's on the screen.
-    _q.addFirst((url, c));
-    _next();
+    // What was asked for last goes first (it's what's on the screen now),
+    // but within one screenful it's from the top down.
+    if (_asked.isEmpty) {
+      scheduleMicrotask(() {
+        _q.insertAll(0, _asked);
+        _asked.clear();
+        _next();
+      });
+    }
+    _asked.add((url, c));
     return c.future.whenComplete(() => _busy.remove(url));
   }();
 
   static void _next() {
-    while (_running < 6 && _q.isNotEmpty) {
-      final (url, c) = _q.removeFirst();
+    while (_running < 10 && _q.isNotEmpty) {
+      final (url, c) = _q.removeAt(0);
       _running++;
       unawaited(_fetch(url).then((f) {
         _have[url] = f;

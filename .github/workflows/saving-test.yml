@@ -10,7 +10,8 @@ permissions:
   contents: read
 
 env:
-  LINKS: https://www.resetera.com/threads/artbooks-gaming-books-ot-a-new-era-a-new-shelf.1086/page-253 https://x.com/postweaboo/status/2104587230295597447 https://www.instagram.com/p/DhRfG0iNcfa/ https://www.tiktok.com/@brennatalkstoomuch/video/7458017484898258222 https://www.youtube.com/watch?v=TWPD7DJ_I_o https://arstechnica.com/gadgets/ https://www.pcgamer.com/best-pc-games/ https://en.wikipedia.org/wiki/Alcove_(architecture) https://www.theguardian.com/technology https://www.animenewsnetwork.com/news/ https://meta.discourse.org/t/what-is-discourse/2
+  # (Last run with the 258-page artbooks thread on 25 December 2026: 12,853 posts, the same as on the site.)
+  LINKS: https://x.com/postweaboo/status/2104587230295597447 https://www.instagram.com/p/DhRfG0iNcfa/ https://www.tiktok.com/@brennatalkstoomuch/video/7458017484898258222 https://www.youtube.com/watch?v=TWPD7DJ_I_o https://arstechnica.com/gadgets/ https://www.pcgamer.com/best-pc-games/ https://en.wikipedia.org/wiki/Alcove_(architecture) https://www.theguardian.com/technology https://www.animenewsnetwork.com/news/ https://meta.discourse.org/t/what-is-discourse/2
 
 jobs:
   windows:
