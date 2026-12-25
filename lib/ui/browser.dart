@@ -103,6 +103,42 @@ class _BrowserPageState extends State<BrowserPage> {
     });
   }
 
+  /// Press a part of the page, and it's left out of everything saved from this site.
+  Future<void> hide() async {
+    final host = hostOf('${await web?.getUrl()}');
+    web?.removeJavaScriptHandler(handlerName: 'alcoveHide');
+    web?.addJavaScriptHandler(handlerName: 'alcoveHide', callback: (a) {
+      final sel = '${a.firstOrNull ?? ''}';
+      if (sel.isEmpty) return;
+      Saver.I.hidePart(host, sel);
+      toast('That part is left out of pages saved from $host', action: 'Undo', onAction: () { Saver.I.showParts(host); web?.reload(); });
+    });
+    await web?.evaluateJavascript(source: _hideJs);
+    toast('Press the part to hide');
+  }
+
+  static const _hideJs = r'''
+(function () {
+  if (window.__alHide) window.__alHide();
+  var box = document.createElement('div');
+  box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #ff7a5c;background:rgba(255,122,92,.18)';
+  document.documentElement.appendChild(box);
+  function at(e) { var t = e.touches ? e.touches[0] : e; return document.elementFromPoint(t.clientX, t.clientY); }
+  function show(e) { var el = at(e); if (!el) return; var r = el.getBoundingClientRect(); box.style.left = r.left + 'px'; box.style.top = r.top + 'px'; box.style.width = r.width + 'px'; box.style.height = r.height + 'px'; }
+  function name(el) {
+    if (el.id && !/\d{3,}/.test(el.id)) return '#' + CSS.escape(el.id);
+    var c = Array.prototype.filter.call(el.classList, function (x) { return !/\d{4,}|^(is|has|js)-/.test(x); }).slice(0, 3).map(function (x) { return '.' + CSS.escape(x); }).join('');
+    var s = el.tagName.toLowerCase() + c;
+    if (document.querySelectorAll(s).length <= 6 && c) return s;
+    return el.parentElement && el.parentElement !== document.body ? name(el.parentElement) + ' > ' + s : s;
+  }
+  function pick(e) { e.preventDefault(); e.stopPropagation(); var el = document.elementFromPoint(e.clientX, e.clientY); stop(); if (!el || el === document.body || el === document.documentElement) return; var s = name(el); document.querySelectorAll(s).forEach(function (x) { x.remove(); }); window.flutter_inappwebview.callHandler('alcoveHide', s); }
+  function stop() { box.remove(); document.removeEventListener('mousemove', show, true); document.removeEventListener('touchstart', show, true); document.removeEventListener('click', pick, true); window.__alHide = null; }
+  document.addEventListener('mousemove', show, true); document.addEventListener('touchstart', show, true); document.addEventListener('click', pick, true);
+  window.__alHide = stop;
+})()
+''';
+
   Future<void> addFeed() async {
     final u = '${await web?.getUrl()}';
     try {
@@ -132,6 +168,7 @@ class _BrowserPageState extends State<BrowserPage> {
                 const SizedBox(width: 6),
                 Expanded(child: Field(controller: address, onSubmit: open)),
                 const SizedBox(width: 8),
+                IconBtn(Icons.visibility_off_outlined, tip: 'Hide a part of this site in saved pages', onTap: hide),
                 IconBtn(Icons.rss_feed, tip: 'Add this site\'s feed to Sources', onTap: addFeed),
                 Btn.main(isPhone ? 'Save' : 'Save this page', onTap: saving.isEmpty ? save : null),
               ],

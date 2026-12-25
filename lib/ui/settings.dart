@@ -73,6 +73,7 @@ class _SettingsPageState extends State<SettingsPage> {
       final t = await ask(context, 'Sites that always get a phone version', body: 'One site on each line, such as pcgamer.com.', initial: st.phoneSites.join('\n'), lines: 8, yes: 'Keep');
       if (t != null) st.set('phoneSites', [for (final l in t.split(RegExp(r'[\s,]+'))) if (l.contains('.')) l.replaceFirst(RegExp(r'^(https?://)?(www\.)?'), '').split('/').first.toLowerCase()]);
     })),
+    Toggle(label: 'Keep replies with posts', note: 'Replies on X and comments on Instagram, as many as load at first, and more when you ask. X\'s rules don\'t allow programs to use its site, so an account used here could be suspended. Turning this off, or signing in with a second account, avoids that.', on: st.replies, onChange: (v) => st.set('replies', v)),
     head('Speed'),
     SetRow('Sites saved from at once', note: 'Only ever one page at a time from each site.', child: Stepper1(value: st.atOnce.toDouble(), min: 1, max: 3, step: 1, onChange: (v) => st.set('atOnce', v.toInt()))),
     SetRow('Pause between pages of one site', child: Stepper1(value: st.gapSeconds.toDouble(), min: 3, max: 30, step: 1, unit: ' s', onChange: (v) => st.set('gapSeconds', v.toInt()))),
@@ -82,6 +83,10 @@ class _SettingsPageState extends State<SettingsPage> {
       if (u != null && u.isNotEmpty) await openBrowser(u.contains('://') ? u : 'https://$u', why: 'Sign in, then close this. Saving uses the same sign-in.');
     } : null)),
     SetRow('Ads and cookie notices', note: AdBlock.I.rules == 0 ? 'The lists are fetched the first time something is saved.' : '${count(AdBlock.I.rules)} rules, from the EasyList lists', child: Btn('Update the lists', onTap: () => Jobs.I.add(Job('Updating the ad lists', (j) async { await AdBlock.I.refresh(force: true); if (mounted) setState(() {}); return 'Ad lists updated'; })))),
+    if (Store.I.db.raw.select("SELECT uid FROM prefs WHERE uid LIKE 'hide:%' AND value NOT IN ('','[]')") case final hidden when hidden.isNotEmpty) ...[
+      SetRow('Parts hidden by hand', note: 'Left out of everything saved from these sites. Press × to show them again.', child: Wrap(spacing: 6, runSpacing: 6, children: [for (final r in hidden) Chip1('${r['uid']}'.substring(5), onClose: () { Saver.I.showParts('${r['uid']}'.substring(5)); setState(() {}); })])),
+    ],
+    if (isPhone) ...[head('Saving in the background'), note('Honor phones stop apps that work in the background. To let long saves finish: open the phone\'s Settings → Battery → App launch, find Alcove, turn off "Manage automatically", and allow all three switches. A save that\'s stopped always carries on from the same page.')],
     head('Pages that have gone'),
     SetRow('Look for dead links', note: DeadLinks.lastText, child: Btn('Check now', onTap: DeadLinks.check)),
     if (!isPhone) ...[
@@ -143,7 +148,8 @@ class _SettingsPageState extends State<SettingsPage> {
       note('Tags, places, skips and new pages are swapped whenever both are open on the same Wi-Fi. Changes made away from home wait here until then.'),
       head('Saved pages on this phone'),
       Toggle(label: 'Download everything by itself', note: 'With pictures and full pages. Turned off, you choose page by page.', on: st.autoDownload, onChange: (v) { st.set('autoDownload', v); if (v) c.copy(); }),
-      if (st.autoDownload) SetRow('Ask first when bigger than', child: Stepper1(value: st.bigMb.toDouble(), min: 10, max: 500, step: 10, unit: ' MB', onChange: (v) => st.set('bigMb', v.toInt()))),
+      if (st.autoDownload) SetRow('What counts as big', child: Stepper1(value: st.bigMb.toDouble(), min: 10, max: 500, step: 10, unit: ' MB', onChange: (v) => st.set('bigMb', v.toInt()))),
+      if (st.autoDownload) SetRow('Big ones', child: Pick(value: st.bigHow, items: const {'ask': 'Ask me first', 'text': 'Download only the text', 'all': 'Download them too'}, onChange: (v) { st.set('bigHow', v); c.copy(); })),
       if (big.isNotEmpty) ...[
         head('Waiting for you to choose'),
         for (final i in big.take(40)) Hover(onTap: () => Nav.I.open(Reading.item(i.uid)), builder: (h) => Padding(padding: const EdgeInsets.symmetric(vertical: 7), child: Row(children: [Expanded(child: Text(i.heading, style: ts(w: FontWeight.w600), maxLines: 2)), const SizedBox(width: 8), Btn(humanSize(i.size), icon: Icons.download_outlined, dense: true, onTap: () => c.want(i, 'full')), const SizedBox(width: 6), Btn.ghost('Text ${humanSize(i.textSize)}', dense: true, onTap: () => c.want(i, 'text'))]))),

@@ -51,12 +51,17 @@ class Settings extends ChangeNotifier {
   bool get fullPages => b('fullPages', true);
   bool get phoneVersion => b('phoneVersion', false);
   Set<String> get phoneSites => {...(m['phoneSites'] as List? ?? const []).cast<String>()};
+  /// Replies and comments kept with posts on X and Instagram.
+  bool get replies => b('replies', true);
   int get atOnce => i('atOnce', isPhone ? 1 : 3).clamp(1, 3);
   int get gapSeconds => i('gapSeconds', 4).clamp(3, 30);
 
   /* phone copies */
   bool get autoDownload => b('autoDownload', true);
   int get bigMb => i('bigMb', 50);
+
+  /// What happens to anything bigger: 'ask', 'text' or 'all'.
+  String get bigHow => s('bigHow', 'ask');
 
   /* news */
   bool get newsNotify => b('newsNotify', false);

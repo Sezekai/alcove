@@ -361,8 +361,11 @@ class Saver extends ChangeNotifier {
     if (problem.isNotEmpty) throw SaveTrouble(_trouble(problem), b.httpStatus == null ? '' : 'The site answered ${b.httpStatus}.');
 
     final d = kind == 'discourse' ? await b.call('discourse') : await b.call('read');
-    if (d is! Map) throw SaveTrouble(Trouble.empty);
-    final data = d.cast<String, dynamic>();
+    // When a site has changed so much that its posts can't be told apart, the page is kept as it looks.
+    final whole = d is Map ? d : (const {'x', 'instagram', 'tiktok', 'video'}.contains(kind) ? await b.call('article') : null);
+    if (whole is! Map) throw SaveTrouble(Trouble.empty);
+    if (d is! Map) AppLog.I.warn('$address couldn\'t be read as a post, so the page is kept as it looks.');
+    final data = whole.cast<String, dynamic>();
     switch (data['type']) {
       case 'thread' when (data['posts'] as List).isNotEmpty:
         return _thread(t, i, b, data, follow: follow);
@@ -396,7 +399,8 @@ class Saver extends ChangeNotifier {
   }
 
   Future<void> _pictures(SaveTask t, PageBrowser b, ItemFiles f, Iterable<String> urls, {void Function(int, int)? tell}) async {
-    final want = [for (final u in urls.toSet()) if (u.startsWith('http') && f.local(u) == null) u];
+    // (Forums' attached files stay as links: their rules for programs leave them out.)
+    final want = [for (final u in urls.toSet()) if (u.startsWith('http') && f.local(u) == null && !(Uri.tryParse(u)?.path.startsWith('/attachments/') ?? true)) u];
     if (want.isEmpty) return;
     final from = await b.address;
     var next = 0, done = 0, lost = 0;
@@ -451,12 +455,16 @@ class Saver extends ChangeNotifier {
     final steps = 4 + (wantFull ? 2 : 0) + (wantPhone ? 2 : 0);
     t.title = '${d['title'] ?? ''}'.isEmpty ? t.title : '${d['title']}';
     t.at(2, steps, 'Loading the pictures further down');
+    final hide = hiddenParts(host);
+    if (hide.isNotEmpty) await b.call('unclutter', args: [hide]);
     await b.call('wake', args: [9000]);
     // Read again: pages often add to themselves while they load.
     final d2 = await b.call('read');
     if (d2 is Map && ((d2['words'] as num?) ?? 0) >= ((d['words'] as num?) ?? 0)) d = d2.cast<String, dynamic>();
-    final html = cleanHtml('${d['html'] ?? ''}', base: address);
-    final words = (d['words'] as num?)?.toInt() ?? 0;
+    var html = cleanHtml('${d['html'] ?? ''}', base: address);
+    var words = (d['words'] as num?)?.toInt() ?? 0;
+    final join = (t.opts['join'] as num?)?.toInt() ?? 0;
+    if (join > 1) (html, words) = await _joined(t, b, html, words, join);
     if (words < 5 && !wantFull) throw SaveTrouble(Trouble.empty);
     final title = '${d['title'] ?? ''}'.trim();
     final (dir, f) = _place(i, title, host);
@@ -504,6 +512,41 @@ class Saver extends ChangeNotifier {
     f.writeReading(Store.I.item(i.uid)!, html, lang: '${d['lang'] ?? ''}');
     _finish(t, i, dir, f, fields, meta: {'full': full, 'phone': phone ? true : null, 'siteName': d['site'], 'note': note.isEmpty ? null : note, 'clean': words >= 40, 'archive': t.opts['archive']});
     return 'Saved ${fields['title']}';
+  }
+
+  /// The parts hidden by hand on a site ("Hide a part" in Alcove's browser).
+  List<String> hiddenParts(String host) {
+    final v = _db.raw.select('SELECT value FROM prefs WHERE uid=?', ['hide:$host']).firstOrNull?['value'] as String? ?? '';
+    return v.isEmpty ? [] : (jsonDecode(v) as List).cast<String>();
+  }
+
+  void hidePart(String host, String selector) => _db.put('prefs', 'hide:$host', {'value': jsonEncode({...hiddenParts(host), selector}.toList())});
+  void showParts(String host) => _db.put('prefs', 'hide:$host', {'value': '[]'});
+
+  /// A page in several parts, or a forum Alcove doesn't know: follows "next page" and joins them.
+  Future<(String, int)> _joined(SaveTask t, PageBrowser first, String html, int words, int most) async {
+    final out = StringBuffer(html), been = {canon(await first.address)};
+    var next = '${await first.call('nextLink') ?? ''}', n = 1;
+    final b = await PageBrowser.open();
+    try {
+      while (next.isNotEmpty && n < most && been.add(canon(next))) {
+        n++;
+        t.note('Joining page $n');
+        await _turn(t, hostOf(next));
+        await b.go(next);
+        await b.call('ready', args: [12000]);
+        if ('${await b.call('problem') ?? ''}'.isNotEmpty) break;
+        final d = await b.call('article');
+        final h = d is Map ? cleanHtml('${d['html'] ?? ''}', base: next) : '';
+        if (h.isEmpty) break;
+        out.write('<h2>Page $n</h2>$h');
+        words += ((d as Map)['words'] as num?)?.toInt() ?? 0;
+        next = '${await b.call('nextLink') ?? ''}';
+      }
+    } finally {
+      unawaited(b.close());
+    }
+    return ('$out', words);
   }
 
   Future<String> _file(SaveTask t, Item i, String url) async {
@@ -557,6 +600,7 @@ class Saver extends ChangeNotifier {
     final (dir, f) = _place(i, '${post['handle'] ?? ''} $head'.trim(), hostOf(await b.address));
     // Replies loaded earlier are kept, and new ones join them.
     final had = readPost(f);
+    if (!Settings.I.replies) d['replies'] = const [];
     if (had != null) mergeReplies(d, had);
     t.at(3, 5, 'Keeping the pictures');
     await _pictures(t, b, f, postImages(d), tell: (a, n) => t.note('Keeping the pictures ($a of $n)'));
@@ -841,7 +885,7 @@ class Saver extends ChangeNotifier {
       if (follow && fresh > 0) 'read': 0,
     }, meta: {
       'pages': pages, 'posts': n, 'partial': null, 'checked': nowMs(), 'locked': locked, 'lastUrl': lastUrl, 'startPage': now.meta['startPage'] ?? (from > 1 && first ? from : null),
-      'new': first ? 0 : (now.newPosts + fresh), if (locked && now.following) 'follow': 'off',
+      'new': first ? 0 : (now.newPosts + fresh), if (!first && fresh > 0) 'firstNew': now.newPosts > 0 && now.meta['firstNew'] != null ? now.meta['firstNew'] : Store.I.threads.read(i.uid, from: n - fresh, limit: 1).firstOrNull?['id'], if (locked && now.following) 'follow': 'off',
     });
     if (first) return 'Saved $title (${plural(n, 'post')}, ${plural(pages - from + 1, 'page')})';
     return '$title: ${plural(fresh, 'new reply', 'new replies')}${locked ? '. The thread is locked, so it isn\'t followed any more' : ''}';

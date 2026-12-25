@@ -658,8 +658,11 @@ class SyncClient extends ChangeNotifier {
     // want: '' = by the settings, 'full', 'text' or 'none' = asked for.
     if (i.want == 'none') return false;
     if (i.want.isNotEmpty || i.onThisDevice) return true;
-    return Settings.I.autoDownload && !isBig(i);
+    return Settings.I.autoDownload && (!isBig(i) || Settings.I.bigHow != 'ask');
   }
+
+  /// Only its text, because that was asked for or because it's big.
+  static bool textOnly(Item i) => i.want == 'text' || (i.want.isEmpty && (i.onThisDevice ? i.mode == 'text' : isBig(i) && Settings.I.bigHow == 'text'));
 
   void want(Item i, String how) {
     Store.I.db.raw.execute('INSERT INTO local(uid,want) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET want=excluded.want', [i.uid, how]);
@@ -690,7 +693,7 @@ class SyncClient extends ChangeNotifier {
       }
       send = [for (final u in w) ?Store.I.item(u)];
     }
-    int cost(Item i, bool d) => d && i.want == 'text' ? max(i.textSize, 1) : max(d ? i.size : i.bytesHere, 1);
+    int cost(Item i, bool d) => d && textOnly(i) ? max(i.textSize, 1) : max(d ? i.size : i.bytesHere, 1);
     final total = down.fold<int>(0, (a, i) => a + cost(i, true)) + send.fold<int>(0, (a, i) => a + cost(i, false));
     var before = 0, now = 0, ok = 0, bad = 0;
     final n = down.length + send.length;
@@ -728,7 +731,7 @@ class SyncClient extends ChangeNotifier {
   }
 
   Future<void> _down(Item i, void Function(int) tell) async {
-    final text = i.want == 'text' || (i.want.isEmpty && i.mode == 'text' && i.onThisDevice);
+    final text = textOnly(i);
     final (st, b) = await _req('POST', '/api/manifest', body: {'uid': i.uid, 'text': text});
     if (st != 200) _fail(st, b);
     final m = _dec(b), files = (m['files'] as List).cast<List>();

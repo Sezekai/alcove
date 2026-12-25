@@ -14,6 +14,7 @@ import '../core/model.dart';
 import '../core/page_browser.dart';
 import '../core/platform.dart';
 import '../core/saver.dart';
+import '../core/settings.dart';
 import '../core/store.dart';
 import '../core/sync.dart';
 import 'actions.dart';
@@ -496,7 +497,7 @@ class _PostViewState extends State<PostView> {
                   const Rule(double_: true),
                   for (final p in replies) PostCard(p, f, net),
                   const SizedBox(height: 16),
-                  if (busy.isNotEmpty) ProgressBlock(fraction: null, detail: busy, elapsed: clock.elapsed) else if (PageBrowser.works) Center(child: Btn('Load more ${net == 'instagram' ? 'comments' : 'replies'}', icon: Icons.expand_more, onTap: more)),
+                  if (busy.isNotEmpty) ProgressBlock(fraction: null, detail: busy, elapsed: clock.elapsed) else if (PageBrowser.works && Settings.I.replies) Center(child: Btn('Load more ${net == 'instagram' ? 'comments' : 'replies'}', icon: Icons.expand_more, onTap: more)),
                 ],
               ),
             ),
@@ -627,8 +628,6 @@ class _ThreadViewState extends State<ThreadView> {
     if (want.isNotEmpty) {
       anchor = top = Store.I.threads.indexOf(i.uid, want).clamp(0, total == 0 ? 0 : total - 1);
       lit = widget.post;
-    } else if (i.meta['firstNew'] != null) {
-      anchor = 0;
     }
     c.addListener(_moved);
     if (i.newPosts > 0) WidgetsBinding.instance.addPostFrameCallback((_) => Store.I.setMeta(i.uid, {'new': 0}, quiet: true));
@@ -855,7 +854,9 @@ class _ThreadViewState extends State<ThreadView> {
     final p = at(n);
     if (p == null) return const SizedBox(height: 60);
     final id = '${p['id']}';
-    return _ThreadPost(p, i, f, key: keys[n] ??= GlobalKey(), mark: mark, lit: lit == id, onPost: toPost);
+    final post = _ThreadPost(p, i, f, key: keys[n] ??= GlobalKey(), mark: mark, lit: lit == id, onPost: toPost);
+    if (id != '${i.meta['firstNew']}' || n == 0) return post;
+    return Column(children: [Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(children: [Expanded(child: Container(height: 1, color: lk.acc)), Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Text('New since last time', style: ts(c: lk.acc, w: FontWeight.w600))), Expanded(child: Container(height: 1, color: lk.acc))])), post]);
   }
 }
 

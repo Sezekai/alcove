@@ -227,6 +227,14 @@ class _LibraryPageState extends State<LibraryPage> {
     child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
       Text('${count(l.length)} ticked', style: ts(w: FontWeight.w600)),
       if (l.any((i) => !i.isSaved)) Btn.main('Save ${count(l.where((i) => !i.isSaved).length)}', icon: Icons.download_outlined, onTap: () { Saver.I.addAll(l.where((i) => !i.isSaved).toList()); toast('Added to the queue'); setState(ticked.clear); }),
+      if (isPhone && l.any((i) => i.onThisDevice && i.mode != 'text')) Btn('Only text on this phone', onTap: () async {
+        var n = 0, not = 0;
+        for (final i in l.where((i) => i.onThisDevice && i.mode != 'text' && i.kind != 'file')) {
+          await keepText(i) ? n++ : not++;
+        }
+        toast('${plural(n, 'item')} switched to text only${not > 0 ? '. $not aren\'t on the PC yet, so they stay as they are' : ''}');
+        if (mounted) setState(ticked.clear);
+      }),
       Btn('Tags…', onTap: () => editLabels(context, l, folders: false)),
       Btn('Folders…', onTap: () => editLabels(context, l, folders: true)),
       Btn(l.every((i) => i.fav) ? 'Not favourites' : 'Favourite', onTap: () => _all(l, {'fav': l.every((i) => i.fav) ? 0 : 1})),

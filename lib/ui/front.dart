@@ -31,7 +31,7 @@ class _FrontPageState extends State<FrontPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Feeds.I,
+    listenable: Listenable.merge([Feeds.I, Store.I]),
     builder: (_, _) {
       final secs = Feeds.I.sections.where((s) => !s.hidden).toList();
       if (Feeds.I.feeds().isEmpty) return const _Welcome();
@@ -109,6 +109,19 @@ class _FrontPageState extends State<FrontPage> {
     }
     final out = <Widget>[];
     final leadBox = LeadStory(lead, wide: w > 720);
+    final threads = Store.I.list(Query()..flags['new'] = true).take(4).toList();
+    if (threads.isNotEmpty) {
+      out.add(SliverPadding(
+        padding: EdgeInsets.fromLTRB(side, 14, side, 0),
+        sliver: SliverToBoxAdapter(
+          child: Wrap(spacing: 26, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text('In threads you follow', style: ts(c: tk.faint)),
+            for (final i in threads)
+              Hover(onTap: () => Nav.I.open(Reading.item(i.uid)), builder: (h) => Padding(padding: EdgeInsets.symmetric(vertical: isPhone ? 7 : 2), child: Text.rich(TextSpan(children: [TextSpan(text: i.heading), TextSpan(text: '  ${count(i.newPosts)} new', style: ts(c: lk.acc, w: FontWeight.w600, size: lk.uiSize - 1))]), style: hs(17, c: h ? tk.text : tk.sec), maxLines: 1, overflow: TextOverflow.ellipsis))),
+          ]),
+        ),
+      ));
+    }
     out.add(
       SliverPadding(
         padding: EdgeInsets.fromLTRB(side, 18, side, 0),

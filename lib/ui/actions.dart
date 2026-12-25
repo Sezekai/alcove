@@ -212,6 +212,7 @@ Future<void> itemMenu(BuildContext c, Item i, {Offset? at}) async {
     if (thread && i.isSaved) MenuRow('follow', i.following ? 'Following: ${const {'hourly': 'every hour', 'daily': 'every day', 'weekly': 'every week', 'manual': 'by hand'}[i.meta['follow']]}' : 'Follow this thread', icon: Icons.notifications_none, on: i.following),
     if (!thread && i.isSaved) MenuRow('again', 'Save again', icon: Icons.refresh, note: 'Replaces the saved copy with how it is now'),
     if (i.kind == 'article' && i.isSaved && i.meta['phone'] != true) MenuRow('phone', 'Also save its phone version', icon: Icons.phone_android),
+    if (i.kind == 'article' && i.isSaved) MenuRow('join', 'Join its next pages', icon: Icons.playlist_add, note: 'For an article in parts, or a forum Alcove doesn\'t know'),
     if (i.dead) MenuRow('archive', 'Save the Internet Archive\'s copy', icon: Icons.account_balance_outlined),
     if (isPhone) MenuRow('text size', 'Text size and font', icon: Icons.text_fields, line: true),
     MenuRow('fav', i.fav ? 'Not a favourite' : 'Favourite', icon: i.fav ? Icons.star : Icons.star_outline, line: true),
@@ -240,6 +241,13 @@ Future<void> itemMenu(BuildContext c, Item i, {Offset? at}) async {
     case 'phone':
       Saver.I.add(i, opts: {'phone': true}, first: true);
       toast('Saving it again, with its phone version');
+    case 'join':
+      final n = await ask(c, 'Join its next pages', body: 'Alcove follows "next page" and puts the pages together, one every few seconds. How many at most?', initial: '10', yes: 'Join them');
+      final k = int.tryParse(n ?? '');
+      if (k != null && k > 1) {
+        Saver.I.add(i, opts: {'join': k.clamp(2, 300)}, first: true);
+        toast('Joining up to $k pages', action: 'See progress', onAction: () => Nav.I.go(PageId.saving));
+      }
     case 'new':
       getNew(i);
     case 'follow':
@@ -270,10 +278,7 @@ Future<void> itemMenu(BuildContext c, Item i, {Offset? at}) async {
       SyncClient.I.want(i, r.v == 'get' ? 'full' : 'text');
       toast(SyncClient.I.online ? 'Downloading from the PC' : 'It downloads when the PC is reachable');
     case 'text':
-      if (Store.I.db.kv('sent:${i.uid}') != i.here) return toast('The PC doesn\'t have the full copy yet. Sync first.', bad: true);
-      await Saver.I.makeTextOnly(i);
-      Store.I.db.raw.execute("UPDATE local SET want='text' WHERE uid=?", [i.uid]);
-      toast('Only the text is kept here now');
+      await keepText(i) ? toast('Only the text is kept here now') : toast('The PC doesn\'t have the full copy yet. Sync first.', bad: true);
     case 'off':
       try {
         await SyncClient.I.removeCopy(i);
@@ -303,4 +308,12 @@ Future<void> saveFromArchive(Item i) async {
   } catch (e) {
     toast('The Internet Archive couldn\'t be asked: $e', bad: true);
   }
+}
+
+/// Text only on this phone. Not until the PC has the whole thing.
+Future<bool> keepText(Item i) async {
+  if (Store.I.db.kv('sent:${i.uid}') != i.here) return false;
+  await Saver.I.makeTextOnly(i);
+  Store.I.db.raw.execute("UPDATE local SET want='text' WHERE uid=?", [i.uid]);
+  return true;
 }
