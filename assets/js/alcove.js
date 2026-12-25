@@ -21,7 +21,15 @@ window.Alcove = (function () {
   // '' when it looks fine; otherwise why it can't be saved.
   function problem() {
     var t = clean(document.title), body = document.body ? document.body.innerText : '';
-    var short = body.length < 2500;
+    var short = body.length < 2500, h = host();
+    if (/^(x|twitter)\.com$/.test(h)) {
+      var why = xGone();
+      if (/suspended|deleted|deactivated/i.test(why) || /page doesn.t exist|post is from a suspended account|post was deleted/i.test(body)) return 'gone';
+      if (why || /these posts are protected|age-restricted|you.re unable to view this post/i.test(body)) return 'signin';
+      return '';
+    }
+    if (/instagram\.com$/.test(h)) return /page isn.t available|link you followed may be broken/i.test(body) ? 'gone' : (/\/accounts\/login/.test(location.pathname) ? 'signin' : '');
+    if (/tiktok\.com$/.test(h)) return !tiktok() && /couldn.t find this|video currently unavailable|isn.t available/i.test(body) ? 'gone' : (!tiktok() && /drag the slider|verify to continue/i.test(body) ? 'human' : '');
     if (q('#challenge-form, #challenge-running, #cf-challenge-running, .cf-turnstile, #px-captcha, iframe[src*="captcha-delivery"], iframe[src*="challenges.cloudflare.com"]') && short) return 'human';
     if (short && /^(just a moment|attention required|are you a robot|access to this page has been denied|verify you are human|security check)/i.test(t)) return 'human';
     if (short && /(verify (that )?you are (a )?human|unusual traffic from your|checking your browser before|enable javascript and cookies to continue)/i.test(body)) return 'human';
@@ -288,11 +296,42 @@ window.Alcove = (function () {
   /* ---- X ---- */
 
   function xId() { var m = location.pathname.match(/\/status(?:es)?\/(\d+)/); return m ? m[1] : ''; }
+  // Signed out (and lately in some answers signed in), X uses newer names for the same things.
+  function modernise(o, depth) {
+    if (!o || typeof o !== 'object' || depth > 40) return o;
+    if (Array.isArray(o)) { o.forEach(function (x) { modernise(x, depth + 1); }); return o; }
+    [['cursor_type', 'cursorType'], ['entry_id', 'entryId'], ['entry_type', 'entryType'], ['quoted_tweet_results', 'quoted_status_result'], ['module_items', 'moduleItems'], ['item_content', 'itemContent']].forEach(function (k) { if (o[k[0]] !== undefined && o[k[1]] === undefined) o[k[1]] = o[k[0]]; });
+    if (o.details && o.details.full_text !== undefined) {
+      var l = o.legacy = o.legacy || {}, d = o.details, c = o.counts || {};
+      if (l.full_text === undefined) {
+        l.full_text = d.full_text;
+        l.created_at = d.created_at_ms ? new Date(Number(d.created_at_ms)).toISOString() : '';
+        ['bookmark_count', 'favorite_count', 'quote_count', 'reply_count', 'retweet_count'].forEach(function (k) { l[k] = c[k]; });
+        l.id_str = o.rest_id;
+        var perma = ((l.quoted_status_permalink || {}).expanded || '');
+        l.entities = { urls: [].concat(o.url_entities || [], perma ? [{ url: (d.full_text.match(/https:\/\/t\.co\/\w+\s*$/) || [''])[0].trim(), expanded_url: perma }] : []) };
+        if (o.media_entities2) {
+          l.extended_entities = { media: o.media_entities2.map(function (m) { return Object.assign({}, m, { url: m.url || '' }); }) };
+          // The link to the post's own pictures is shown as the pictures, not as words.
+          l.full_text = l.full_text.replace(/\s*https:\/\/t\.co\/\w+\s*$/, '');
+        }
+        if (o.reply_to_results || o.in_reply_to_status_id) l.in_reply_to_status_id_str = String(o.in_reply_to_status_id || (o.reply_to_results || {}).rest_id || '');
+      }
+    }
+    Object.keys(o).forEach(function (k) { if (k !== 'quoted_tweet_results') modernise(o[k], depth + 1); });
+    return o;
+  }
+  function xGone() {
+    var why = '';
+    (window.__alcoveX || []).forEach(function (a) { var r = a.json && a.json.data && (a.json.data.tweet_result_by_rest_id || a.json.data.tweetResult); r = r && r.result; if (r && /Unavailable|Tombstone/.test(r.__typename || '')) why = r.unavailable_reason || r.reason || 'Unavailable'; });
+    return why;
+  }
   function xPost() {
     var P = window.__alcoveXParse, id = window.__alcoveXId || xId(), seen = {}, list = [], more = false;
     (window.__alcoveX || []).forEach(function (a) {
+      if (!a.read) { modernise(a.json, 0); a.read = true; }
       if (/TweetResultByRestId/.test(a.url)) {
-        var r = a.json && a.json.data && (a.json.data.tweetResult || a.json.data.tweet_result), t = r ? P.normTweet(r) : null;
+        var r = a.json && a.json.data && (a.json.data.tweetResult || a.json.data.tweet_result || a.json.data.tweet_result_by_rest_id), t = r ? P.normTweet(r) : null;
         if (t && !seen[t.id]) { seen[t.id] = 1; list.push(t); }
         return;
       }
@@ -319,7 +358,7 @@ window.Alcove = (function () {
       var tx = q('[data-testid="tweetText"]', a), nm = q('[data-testid="User-Name"]', a), av = q('[data-testid="Tweet-User-Avatar"] img', a), tm = q('time', a);
       var words = nm ? clean(nm.innerText).split('\n') : [];
       return { id: m ? m[2] : '', handle: m ? m[1] : ((words.join(' ').match(/@(\w+)/) || [])[1] || ''), name: words[0] || '', avatar: av ? av.src : '', date: tm ? iso(tm.getAttribute('datetime')) : '', text: tx ? clean(tx.innerText) : '', url: m ? 'https://x.com/' + m[1] + '/status/' + m[2] : '', group: '', replyTo: '',
-        media: qa('[data-testid="tweetPhoto"] img, video', a).map(function (i) { return i.tagName === 'VIDEO' ? { type: 'video', thumb: i.poster, src: '' } : { type: 'photo', thumb: i.src, src: i.src.replace(/name=\w+/, 'name=orig'), alt: i.alt }; }), stats: {}, quote: null };
+        media: qa('[data-testid="tweetPhoto"] img, img[src*="pbs.twimg.com/media"], video', a).filter(function (x, i, all) { return all.indexOf(x) === i; }).map(function (i) { return i.tagName === 'VIDEO' ? { type: 'video', thumb: i.poster, src: '' } : { type: 'photo', thumb: i.src, src: i.src.replace(/name=\w+/, 'name=orig'), alt: i.alt }; }), stats: {}, quote: null };
     }).filter(function (t) { return t.id || t.text; });
     var main = arts.filter(function (t) { return t.id === id; })[0] || arts[0];
     if (!main) return null;

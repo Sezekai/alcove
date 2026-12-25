@@ -90,6 +90,18 @@ class PageBrowser {
   String? loadError;
   bool closed = false;
 
+  /// The page that's open in the browser screen, for "Save this page" there.
+  static Future<PageBrowser> onScreen(InAppWebViewController c) async {
+    final b = PageBrowser._().._c = c;
+    AdBlock.I.load();
+    b._url = (await c.getUrl())?.toString() ?? '';
+    b._host = Uri.tryParse(b._url)?.host ?? '';
+    c.removeJavaScriptHandler(handlerName: 'alcoveFetch');
+    c.addJavaScriptHandler(handlerName: 'alcoveFetch', callback: b._fetchFor);
+    await b._addTools();
+    return b;
+  }
+
   static Future<PageBrowser> open({bool mobile = false}) async {
     await prepare();
     final b = PageBrowser._();
@@ -127,7 +139,11 @@ class PageBrowser {
       },
       onReceivedHttpError: (c, r, e) {
         b.trace?.call('http ${e.statusCode} ${r.url} main=${r.isForMainFrame}');
-        if (r.url.toString() == b._url) b.httpStatus = e.statusCode;
+        if (r.url.toString() == b._url || (r.isForMainFrame ?? false) && !Platform.isWindows) {
+          b.httpStatus = e.statusCode;
+          // Windows doesn't say "loaded" for a page the site answered with an error.
+          if (!(b._loaded?.isCompleted ?? true)) b._loaded!.complete();
+        }
       },
       onReceivedError: (c, r, e) {
         b.trace?.call('error ${e.description} ${r.url} main=${r.isForMainFrame}');
