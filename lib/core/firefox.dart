@@ -31,11 +31,34 @@ class FoxMark {
 /// the copy is read; Firefox's own files are never opened for writing.
 class Firefox {
   static List<FirefoxProfile> profiles() {
-    final base = Platform.environment['ALCOVE_FIREFOX'] ?? (Platform.environment['APPDATA'] == null ? null : p.join(Platform.environment['APPDATA']!, 'Mozilla', 'Firefox', 'Profiles'));
-    if (base == null || !Directory(base).existsSync()) return [];
+    final e = Platform.environment, bases = <String>[];
+    if (e['ALCOVE_FIREFOX'] != null) {
+      bases.add(e['ALCOVE_FIREFOX']!);
+    } else {
+      if (e['APPDATA'] != null) bases.add(p.join(e['APPDATA']!, 'Mozilla', 'Firefox'));
+      // Firefox from the Microsoft Store keeps its profiles somewhere else.
+      final packages = Directory(p.join(e['LOCALAPPDATA'] ?? '', 'Packages'));
+      if (e['LOCALAPPDATA'] != null && packages.existsSync()) {
+        for (final d in packages.listSync().whereType<Directory>().where((d) => p.basename(d.path).startsWith('Mozilla.Firefox'))) {
+          bases.add(p.join(d.path, 'LocalCache', 'Roaming', 'Mozilla', 'Firefox'));
+        }
+      }
+    }
+    final dirs = <String>{};
+    for (final base in bases) {
+      final all = Directory(p.join(base, 'Profiles')), ini = File(p.join(base, 'profiles.ini'));
+      if (all.existsSync()) dirs.addAll(all.listSync().whereType<Directory>().map((d) => p.normalize(d.path)));
+      // Profiles kept in a folder of the owner's choosing.
+      if (ini.existsSync()) {
+        for (final m in RegExp(r'^Path=(.+)$', multiLine: true).allMatches(ini.readAsStringSync())) {
+          final x = m[1]!.trim();
+          dirs.add(p.normalize(p.isAbsolute(x) ? x : p.join(base, x)));
+        }
+      }
+    }
     return [
-      for (final d in Directory(base).listSync().whereType<Directory>())
-        if (File(p.join(d.path, 'places.sqlite')).existsSync()) FirefoxProfile(p.basename(d.path).replaceFirst(RegExp(r'^[a-z0-9]{8}\.'), ''), p.join(d.path, 'places.sqlite'), File(p.join(d.path, 'places.sqlite')).statSync().modified),
+      for (final d in dirs)
+        if (File(p.join(d, 'places.sqlite')).existsSync()) FirefoxProfile(p.basename(d).replaceFirst(RegExp(r'^[a-z0-9]{8}\.'), ''), p.join(d, 'places.sqlite'), File(p.join(d, 'places.sqlite')).statSync().modified),
     ]..sort((a, b) => b.changed.compareTo(a.changed));
   }
 

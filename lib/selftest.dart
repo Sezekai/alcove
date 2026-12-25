@@ -89,6 +89,9 @@ Future<void> _shot(String n, [int ms = 900]) async {
 
 Future<void> _shots() async {
   final n = Nav.I, pre = isPhone ? 'phone-' : '';
+  Settings.I.raindropToken = 'a token é';
+  check(Settings.I.raindropToken == 'a token é' && (!Platform.isWindows || !Settings.I.s('raindrop').contains('token')), 'the Raindrop token is kept, and locked on Windows');
+  Settings.I.raindropToken = '';
   await _shot('${pre}front', 2500);
   final s = Feeds.I.stories().first;
   n.open(Reading.story(s.uid));
