@@ -1,6 +1,6 @@
 name: Saving test on real pages
 
-# Saves real pages with the real app: Windows, and the Android app in an emulator.
+# Saves real pages with the real app. What was saved is never uploaded, only pictures of the app.
 on:
   push:
     branches: [saving-test]
@@ -31,10 +31,6 @@ jobs:
           Get-ChildItem (Join-Path $env:ALCOVE_DATA "logs") -Filter *.txt | ForEach-Object { Write-Host "== $($_.Name)"; Get-Content $_.FullName -Encoding utf8 }
           New-Item -ItemType Directory -Force shots | Out-Null
           Copy-Item (Join-Path $env:ALCOVE_DATA "logs\*.png") shots
-          Compress-Archive -Path $env:ALCOVE_ROOT\Library -DestinationPath library.zip
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: real-windows, path: shots, retention-days: 2 }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: real-windows-library, path: library.zip, retention-days: 2 }

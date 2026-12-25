@@ -10,7 +10,6 @@ import 'package:alcove/core/htmlx.dart';
 import 'package:alcove/core/item_files.dart';
 import 'package:alcove/core/jobs.dart';
 import 'package:alcove/core/log.dart';
-import 'package:alcove/core/model.dart';
 import 'package:alcove/core/page_browser.dart';
 import 'package:alcove/core/paths.dart';
 import 'package:alcove/core/raindrop.dart';
