@@ -465,7 +465,7 @@ class Saver extends ChangeNotifier {
     await b.call('wake', args: [9000]);
     // Read again: pages often add to themselves while they load.
     final d2 = await b.call('read');
-    if (d2 is Map && ((d2['words'] as num?) ?? 0) >= ((d['words'] as num?) ?? 0)) d = d2.cast<String, dynamic>();
+    if (d2 is Map && (hide.isNotEmpty || ((d2['words'] as num?) ?? 0) >= ((d['words'] as num?) ?? 0))) d = d2.cast<String, dynamic>();
     var html = cleanHtml('${d['html'] ?? ''}', base: address);
     var words = (d['words'] as num?)?.toInt() ?? 0;
     final join = (t.opts['join'] as num?)?.toInt() ?? 0;
@@ -541,6 +541,8 @@ class Saver extends ChangeNotifier {
         await b.go(next);
         await b.call('ready', args: [12000]);
         if ('${await b.call('problem') ?? ''}'.isNotEmpty) break;
+        final hide = hiddenParts(hostOf(next));
+        if (hide.isNotEmpty) await b.call('unclutter', args: [hide]);
         final d = await b.call('article');
         final h = d is Map ? cleanHtml('${d['html'] ?? ''}', base: next) : '';
         if (h.isEmpty) break;

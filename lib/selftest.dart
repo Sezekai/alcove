@@ -240,7 +240,7 @@ Future<void> _save() async {
   await _until(() => !Saver.I.busy && Saver.I.waiting == 0, seconds: 90);
   final pb = Store.I.files(Store.I.item(parts.uid)!).readingBody();
   check(pb.contains('End of part 1') && pb.contains('End of part 3'), 'an article in parts is joined');
-  check(!pb.split('Page 2').first.contains('Promo words'), 'a part hidden by hand is left out');
+  check(!pb.contains('Promo words'), 'a part hidden by hand is left out');
   // The drive isn't there.
   if (Platform.isWindows) {
     final lib = AppPaths.I.library;
