@@ -7,6 +7,7 @@ import 'package:html/parser.dart' as hp;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/item_files.dart';
+import '../core/platform.dart';
 import 'pic.dart';
 import 'widgets.dart';
 
@@ -85,6 +86,7 @@ class _HtmlViewState extends State<HtmlView> {
     var run = <d.Node>[];
     void flush() {
       if (run.isEmpty) return;
+      _lineStart = run;
       final spans = _inline(run, st);
       run = [];
       final text = _trim(spans);
@@ -279,7 +281,7 @@ class _HtmlViewState extends State<HtmlView> {
     );
   }
 
-  Widget _lost(String src, {String label = 'Picture (not on this device)'}) => Chip1(label, icon: Icons.image_outlined, onTap: () => widget.onLink?.call(src));
+  Widget _lost(String src, {String label = ''}) => Chip1(label.isNotEmpty ? label : (isPhone && (widget.files?.map.isEmpty ?? true) ? 'Picture (not on this phone)' : 'Picture (the site didn\'t give it)'), icon: Icons.image_outlined, onTap: () => widget.onLink?.call(src));
 
   Widget? _table(d.Element e, TextStyle st) {
     final rows = e.querySelectorAll('tr');
@@ -309,13 +311,16 @@ class _HtmlViewState extends State<HtmlView> {
     );
   }
 
+  List<d.Node>? _lineStart;
   static final _ws = RegExp(r'[ \t\r\n]+');
 
   List<InlineSpan> _inline(List<d.Node> nodes, TextStyle st, {TapGestureRecognizer? tap}) {
     final out = <InlineSpan>[];
     for (final n in nodes) {
       if (n is d.Text) {
-        final t = n.text.replaceAll(_ws, ' ');
+        var t = n.text.replaceAll(_ws, ' ');
+        // No space at the start of a line.
+        if ((out.isEmpty && nodes == _lineStart) || (out.isNotEmpty && out.last is TextSpan && (out.last as TextSpan).text == '\n')) t = t.trimLeft();
         if (t.isNotEmpty) out.addAll(_marked(t, tap));
         continue;
       }

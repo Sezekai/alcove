@@ -142,7 +142,7 @@ class _Asking extends StatelessWidget {
   final Map<String, Object?> r;
   @override
   Widget build(BuildContext context) {
-    final pages = ((jsonDecode('${r['progress']}') as Map)['pages'] as num?)?.toInt() ?? 0, uid = '${r['uid']}', secs = pages * (Settings.I.gapSeconds + 3);
+    final pages = ((jsonDecode('${r['progress']}') as Map)['pages'] as num?)?.toInt() ?? 0, uid = '${r['uid']}', secs = pages * (Settings.I.gapSeconds + 1);
     final time = secs < 3600 ? '${(secs / 60).ceil()} minutes' : '${(secs / 3600).toStringAsFixed(1)} hours';
     return Container(
       margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(14), decoration: BoxDecoration(border: Border.all(color: lk.warn.withValues(alpha: 0.7)), borderRadius: radius),

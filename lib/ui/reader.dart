@@ -294,6 +294,11 @@ class _NoteBox extends StatelessWidget {
         );
 }
 
+bool opensWithPicture(String html) {
+  final at = html.indexOf('<img');
+  return at >= 0 && textOf(html.substring(0, at)).length < 400;
+}
+
 class ArticleView extends StatelessWidget {
   const ArticleView(this.i, {super.key, this.mark = const []});
   final Item i;
@@ -302,7 +307,8 @@ class ArticleView extends StatelessWidget {
   Widget build(BuildContext context) {
     final f = Store.I.files(i), body = f.readingBody();
     final cover = f.local(i.thumb), note = i.meta['note'] as String?;
-    final lead = cover != null && !body.contains(cover);
+    // The page's main picture leads, unless the text already opens with one.
+    final lead = cover != null && !body.contains(cover) && !opensWithPicture(body);
     return ListenableBuilder(
       listenable: Look.I,
       builder: (_, _) => LayoutBuilder(
@@ -1029,7 +1035,7 @@ class _StoryViewState extends State<StoryView> {
                         const Padding(padding: EdgeInsets.symmetric(vertical: 18), child: Rule(double_: true)),
                         if (busy) Padding(padding: const EdgeInsets.only(bottom: 18), child: ProgressBlock(fraction: null, detail: 'Fetching the whole article from ${siteOf(x.url)}', elapsed: clock.elapsed)),
                         if (trouble.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 18), child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 10, runSpacing: 6, children: [Text(trouble, style: ts(c: tk.sec)), Btn('Retry', dense: true, onTap: full)])),
-                        if (x.image.isNotEmpty && !html.contains(x.image)) Padding(padding: const EdgeInsets.only(bottom: 20), child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 420), child: Pic(x.image, fit: BoxFit.contain, align: Alignment.centerLeft, fallback: const SizedBox.shrink()))),
+                        if (x.image.isNotEmpty && !html.contains(x.image) && !opensWithPicture(html)) Padding(padding: const EdgeInsets.only(bottom: 20), child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 420), child: Pic(x.image, fit: BoxFit.contain, align: Alignment.centerLeft, fallback: const SizedBox.shrink()))),
                         HtmlView(html.isEmpty ? '<p>${x.summary}</p>' : html, online: true, style: readStyle(), onLink: followLink, onLinkMenu: (u, o) => linkMenu(context, u, o)),
                         if (!busy && PageBrowser.works && !Feeds.I.story(x.uid)!.full) Padding(padding: const EdgeInsets.only(top: 22), child: Align(alignment: Alignment.centerLeft, child: Btn('Fetch the whole article', icon: Icons.article_outlined, onTap: full))),
                       ]),

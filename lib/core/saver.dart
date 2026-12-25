@@ -409,7 +409,12 @@ class Saver extends ChangeNotifier {
         if (t.stopped) return;
         final u = want[next++];
         try {
-          final r = await b.download(u, referer: from);
+          var r = await b.download(u, referer: from);
+          if (r.status != 200 || r.type.contains('html')) {
+            // Shown through a stand-in address that has stopped working: the picture's own address is tried once.
+            final q = Uri.parse(u).queryParameters, own = q['u'] ?? q['image'] ?? '';
+            if (own.startsWith('http')) r = await b.download(own, referer: from);
+          }
           if (r.status == 200 && await f.addImage(u, r.type, r.bytes)) {
             t.bytes += r.bytes.length;
           } else {
@@ -739,7 +744,10 @@ class Saver extends ChangeNotifier {
       final o = jsonDecode(utf8.decode(r.bytes)) as Map;
       d = {'network': 'youtube', 'title': o['title'], 'channel': o['author_name'], 'channelUrl': o['author_url'], 'thumb': o['thumbnail_url'], 'url': watch, 'text': '', 'short': true};
     }
-    final v = d, title = '${v['title'] ?? ''}'.trim().isEmpty ? i.heading : '${v['title']}'.trim();
+    var title = '${d['title'] ?? ''}'.trim().isEmpty ? i.heading : '${d['title']}'.replaceAll(RegExp(r'\s+'), ' ').trim();
+    // On TikTok the title is the whole caption. (It's kept in full underneath.)
+    if (title.length > 130) title = '${title.substring(0, title.lastIndexOf(' ', 120).clamp(60, 120))}…';
+    final v = d;
     t.title = title;
     final (dir, f) = _place(i, title, hostOf(i.url));
     t.at(3, 5, 'Keeping the picture');
