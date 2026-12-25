@@ -226,6 +226,33 @@ Future<void> _save() async {
   await _wait(6000);
   navKey.currentState?.pop();
   await _wait(800);
+  // Alcove closed (or crashed) part way through a thread: it carries on from the same page.
+  final half = Store.I.add('$b/threads/lanterns.13/');
+  Store.I.db.raw.execute("INSERT INTO queue(uid,url,state,at,progress) VALUES(?,?,'working',1,'{\"next\":4,\"pages\":6}')", [half.uid, half.url]);
+  Saver.I.start();
+  await _until(() => !Saver.I.busy && Saver.I.waiting == 0, seconds: 90);
+  check(Store.I.threads.total(half.uid) == 111, 'an interrupted thread carries on from its page (${Store.I.threads.total(half.uid)} posts from page 4 on)');
+  // An article in parts, with a part of the site hidden by hand.
+  Saver.I.hidePart('127.0.0.1', '.promo-box');
+  final parts = Store.I.add('$b/parts/1');
+  Saver.I.add(parts, opts: {'join': 10});
+  await _until(() => !Saver.I.busy && Saver.I.waiting == 0, seconds: 90);
+  final pb = Store.I.files(Store.I.item(parts.uid)!).readingBody();
+  check(pb.contains('End of part 1') && pb.contains('End of part 3'), 'an article in parts is joined');
+  check(!pb.split('Page 2').first.contains('Promo words'), 'a part hidden by hand is left out');
+  // The drive isn't there.
+  if (Platform.isWindows) {
+    final lib = AppPaths.I.library;
+    AppPaths.I.library = 'Q:\\Alcove\\Library';
+    Saver.I.add(Store.I.add('$b/article?again=1'));
+    await _wait(2500);
+    check(Saver.I.paused && Saver.I.waiting == 1 && AppLog.I.errorCount == 1, 'with the drive unplugged, saving waits and says so');
+    AppPaths.I.library = lib;
+    AppLog.I.errorCount = 0;
+    Saver.I.togglePause();
+    await _until(() => !Saver.I.busy && Saver.I.waiting == 0, seconds: 60);
+    check(Store.I.byUrl('$b/article?again=1')!.isSaved, 'and carries on when it\'s back');
+  }
   // The database lost: everything comes back from the folders.
   final count = Store.I.list(Query()..flags['saved'] = true).length;
   for (final t in ['items', 'local', 'posts', 'words', 'clock']) {

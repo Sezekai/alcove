@@ -33,9 +33,12 @@ class TestSite {
     } else if (path.endsWith('.pdf')) {
       r.headers.contentType = ContentType('application', 'pdf');
       r.add(utf8.encode('%PDF-1.4\n%alcove test\n%%EOF\n'));
-    } else if (path.startsWith('/threads/lamps.12')) {
+    } else if (path.startsWith('/threads/')) {
       final m = RegExp(r'page-(\d+)').firstMatch(path);
       html(_thread(int.parse(m?[1] ?? '1')));
+    } else if (path.startsWith('/parts/')) {
+      final n = int.parse(path.split('/').last);
+      html('<html><head><title>In three parts</title></head><body><article><h1>In three parts</h1><div class="promo-box"><p>${Samples.words[5]} Promo words. ${Samples.words[6]}</p></div>${[for (var i = 0; i < 6; i++) '<p>${Samples.words[i + n]} ${Samples.words[i + 4]} ${Samples.words[i + 7]}</p>'].join()}<p>End of part $n.</p></article>${n < 3 ? '<a rel="next" href="/parts/${n + 1}">Next</a>' : ''}</body></html>');
     } else if (path == '/no') {
       r.statusCode = 403;
       html('<title>403 Forbidden</title><h1>403 Forbidden</h1><p>You don\'t have permission to access this.</p>');

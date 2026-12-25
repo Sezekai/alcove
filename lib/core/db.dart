@@ -134,7 +134,7 @@ CREATE TABLE IF NOT EXISTS firefox(id INTEGER PRIMARY KEY, url TEXT, canon TEXT,
   }
 
   /// Fields changed since [since], oldest first, at most [limit].
-  ({List<List<Object?>> rows, int upTo, bool more}) changesSince(int since, {int limit = 20000}) {
+  ({List<List<Object?>> rows, int upTo, bool more}) changesSince(int since, {int limit = 6000}) {
     final out = <List<Object?>>[];
     var upTo = since;
     final cs = raw.select('SELECT tbl,uid,field,at,dev,seq FROM clock WHERE seq>? ORDER BY seq LIMIT ?', [since, limit]);
