@@ -170,6 +170,36 @@ void main() {
     expect(Feeds.I.stories(), isEmpty);
   });
 
+  test('news arrives whatever the number of sources, and again when nothing is due', () async {
+    final s = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    s.listen((q) async {
+      final n = q.uri.pathSegments.last;
+      // Some answer at once and some later, as real sites do.
+      await Future<void>.delayed(Duration(milliseconds: (int.parse(n) * 7) % 40));
+      q.response.write('<rss version="2.0"><channel><title>S$n</title><item><guid>$n</guid><title>Headline number $n</title><link>http://x.com/$n</link></item></channel></rss>');
+      await q.response.close();
+    });
+    for (final count in [1, 2, 5, 6, 7, 31]) {
+      for (final f in Feeds.I.feeds()) {
+        Feeds.I.remove(f);
+      }
+      Feeds.I.addAll([for (var k = 0; k < count; k++) (url: 'http://127.0.0.1:${s.port}/$count/$k', title: 'S$k', section: 'Tech', site: '', kind: 'feed')]);
+      for (final again in [false, true]) {
+        if (again) Feeds.I.refresh();
+        while (Jobs.I.current != null) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(Jobs.I.lastFailed, false, reason: '$count sources: ${Jobs.I.lastResult}');
+        expect(Feeds.I.stories(grouped: false).length, count);
+        expect(Feeds.I.lastFetch, isNotNull);
+      }
+    }
+    for (final f in Feeds.I.feeds()) {
+      Feeds.I.remove(f);
+    }
+    await s.close(force: true);
+  });
+
   test('Raindrop is only ever read, and a stopped first look carries on', () async {
     final methods = <String>{};
     final s = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

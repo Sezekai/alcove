@@ -301,11 +301,20 @@ Future<void> _real() async {
 Future<void> _realNews() async {
   final f = await Feeds.find('gematsu.com');
   check(f.isNotEmpty, 'a feed was found from a site\'s address (${f.map((x) => x.url)})');
-  for (final s in suggestions.where((s) => s.url.isNotEmpty)) {
-    Store.I.db.put('feeds', Feeds.idFor(s.url), {'url': s.url, 'title': s.title, 'section': s.section, 'site': s.page, 'kind': s.letter ? 'letter' : 'feed', 'added': 1});
-  }
-  Feeds.I.refresh(force: true);
-  await _until(() => Jobs.I.current == null && Jobs.I.queue.isEmpty, seconds: 180);
+  // The way it's done by hand: one source on its own, then the welcome page's button with everything ticked.
+  Nav.I.go(PageId.front);
+  Future<void> idle() => _until(() => Jobs.I.current == null && Jobs.I.queue.isEmpty, seconds: 180);
+  ({String url, String title, String section, String site, String kind}) of(Suggestion s) => (url: s.url, title: s.title, section: s.section, site: s.page, kind: s.letter ? 'letter' : 'feed');
+  final all = suggestions.where((s) => s.url.isNotEmpty).toList();
+  Feeds.I.addAll([of(all.first)]);
+  await idle();
+  check(!Jobs.I.lastFailed && Feeds.I.stories().isNotEmpty, 'one source on its own: ${Jobs.I.lastResult}');
+  Feeds.I.addAll([for (final s in all.skip(1)) of(s)]);
+  await idle();
+  check(!Jobs.I.lastFailed, 'all the ticked sources: ${Jobs.I.lastResult}');
+  Feeds.I.refresh();
+  await idle();
+  check(!Jobs.I.lastFailed, 'again straight away, with nothing due: ${Jobs.I.lastResult}');
   final bad = Feeds.I.feeds().where((x) => x.error.isNotEmpty).map((x) => '${x.title}: ${x.error}').toList(), l = Feeds.I.stories(limit: 5000);
   check(l.length > 200 && bad.length <= 4, '${l.length} stories, ${l.where((s) => s.also.isNotEmpty).length} from several places. Not answering: $bad');
   _out.writeln('  grouped: ${l.where((s) => s.also.isNotEmpty).take(8).map((s) => '"${s.title}" + ${s.also.map((x) => '"${x.title}"').join(', ')}').join('\n    ')}');

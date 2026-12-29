@@ -266,9 +266,7 @@ class DiscoverList extends StatefulWidget {
 class _DiscoverListState extends State<DiscoverList> {
   final Set<String> ticked = {};
   void add(Iterable<Suggestion> l) {
-    for (final s in l) {
-      Feeds.I.add(s.url, title: s.title, section: s.section, site: s.page, kind: s.letter ? 'letter' : 'feed');
-    }
+    Feeds.I.addAll([for (final s in l) (url: s.url, title: s.title, section: s.section, site: s.page, kind: s.letter ? 'letter' : 'feed')]);
   }
 
   @override

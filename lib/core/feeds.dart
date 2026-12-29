@@ -89,10 +89,20 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
 
   Feed add(String url, {required String title, required String section, String site = '', String kind = 'feed'}) {
     final uid = idFor(url);
-    _db.put('feeds', uid, {'url': url, 'title': title, 'section': section, 'site': site, 'kind': kind, 'deleted': 0, 'muted': 0, 'added': nowMs()});
-    notifyListeners();
-    refresh(only: {uid});
+    addAll([(url: url, title: title, section: section, site: site, kind: kind)]);
     return feeds().firstWhere((f) => f.uid == uid);
+  }
+
+  /// Several at once are fetched as one job, so there's one honest progress bar.
+  void addAll(List<({String url, String title, String section, String site, String kind})> l) {
+    if (l.isEmpty) return;
+    _db.tx(() {
+      for (final f in l) {
+        _db.put('feeds', idFor(f.url), {'url': f.url, 'title': f.title, 'section': f.section, 'site': f.site, 'kind': f.kind, 'deleted': 0, 'muted': 0, 'added': nowMs()});
+      }
+    });
+    notifyListeners();
+    refresh(only: {for (final f in l) idFor(f.url)});
   }
 
   void set(String uid, Map<String, Object?> f) {
@@ -188,7 +198,7 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
 
   void refresh({Set<String>? only, bool force = false}) {
     final name = only == null ? jobName : '$jobName (${only.length == 1 ? feeds().where((f) => f.uid == only.first).firstOrNull?.title ?? 'one source' : '${only.length} sources'})';
-    if (Jobs.I.isQueued(name)) return;
+    if (only == null && Jobs.I.isQueued(name)) return;
     Jobs.I.add(Job(name, (job) => _refresh(job, only, force)));
   }
 
@@ -196,9 +206,11 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
     final list = feeds().where((f) => only == null || only.contains(f.uid)).toList();
     var next = 0, done = 0, fresh = 0, bad = 0;
     job.progress(0, total: list.length, detail: plural(list.length, 'source'));
+    var shown = DateTime.now();
     Future<void> worker() async {
-      while (next < list.length) {
-        if (!await job.checkpoint()) return;
+      while (true) {
+        // The wait comes first: another worker may take the last source during it.
+        if (!await job.checkpoint() || next >= list.length) return;
         final f = list[next++];
         final st = _db.raw.select('SELECT * FROM feedstate WHERE uid=?', [f.uid]).firstOrNull;
         final due = force || only != null || ((st?['nextAt'] as int?) ?? 0) <= nowMs();
@@ -234,13 +246,19 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
           if (error.isNotEmpty) AppLog.I.warn('${f.title}: $error');
         }
         job.progress(++done, detail: '${f.title} · ${plural(fresh, 'new story', 'new stories')}');
+        // Stories show up while the rest are still being fetched.
+        if (fresh > 0 && DateTime.now().difference(shown).inMilliseconds > 1500) {
+          _group();
+          notifyListeners();
+          shown = DateTime.now();
+        }
       }
     }
 
     await Future.wait([for (var i = 0; i < 6; i++) worker()]);
     _tidy();
     _group();
-    if (only == null) Settings.I.set('newsFetched', DateTime.now().toIso8601String());
+    if (!job.cancelled && (only == null || list.length == feeds().length)) Settings.I.set('newsFetched', DateTime.now().toIso8601String());
     notifyListeners();
     if (fresh > 0) onNew?.call(fresh);
     return '${plural(fresh, 'new story', 'new stories')}${bad > 0 ? ', ${plural(bad, 'source')} didn\'t answer' : ''}';
