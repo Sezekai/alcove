@@ -644,7 +644,7 @@ WHERE ${w.join(' AND ')} ORDER BY published DESC LIMIT ?''', [...a, limit * 2]);
         onStep?.call(0.5, 'Reading the article');
         final d = await b.articleIn(got.html, got.url).catchError((Object _) => null);
         final h = d == null ? '' : cleanHtml('${d['html'] ?? ''}', base: got.url), n = _words(h);
-        if (n >= 120 && n >= _words(html(s.uid)) * 0.95) {
+        if (n >= (d?['sure'] == true ? 15 : 120) && n >= _words(html(s.uid)) * 0.95) {
           route = 'asked';
           return _kept(s, h, '${d!['image'] ?? ''}');
         }
@@ -681,7 +681,7 @@ WHERE ${w.join(' AND ')} ORDER BY published DESC LIMIT ?''', [...a, limit * 2]);
       final d = await b.call('article');
       h = d is Map ? cleanHtml('${d['html'] ?? ''}', base: await b.address) : '';
       image = d is Map ? '${d['image'] ?? ''}' : '';
-      if (_words(h) >= 80 || (_words(h) > 25 && k > 3)) break;
+      if (_words(h) >= 80 || (d is Map && d['sure'] == true) || (_words(h) > 25 && k > 3)) break;
       onStep?.call(0.85 + k * 0.012, 'Waiting for the page to fill in');
       await Future<void>.delayed(const Duration(milliseconds: 800));
     }

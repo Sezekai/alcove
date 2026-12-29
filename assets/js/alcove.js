@@ -155,6 +155,22 @@ window.Alcove = (function () {
       var set = i.getAttribute('srcset') || i.getAttribute('data-srcset') || '', full = set.split(/,\s+/).pop().trim().split(' ')[0], s = i.getAttribute('src') || '';
       if (/^(https?:)?\/\//.test(full) && !/^(https?:)?\/\//.test(s)) i.setAttribute('src', abs(full, base));
     });
+    // Pictures that wait for a script often have their real address in the copy for browsers without one.
+    qa('noscript', copy).forEach(function (n) {
+      if (!/<img/i.test(n.textContent)) return;
+      var real = q('img[src]', new DOMParser().parseFromString(n.textContent, 'text/html')), u = real && real.getAttribute('src');
+      if (!u || /^data:/.test(u)) return;
+      var i = [n.nextElementSibling, n.previousElementSibling].filter(function (e) { return e && e.tagName === 'IMG'; })[0];
+      if (i) { if (!/^(https?:)?\/\//.test(i.getAttribute('src') || '')) i.setAttribute('src', abs(u, base)); }
+    });
+    // Where a site is known to put its article (taken now, because the reader below changes the page).
+    var home = { 'animenewsnetwork.com': '.KonaBody .meat' }, where = Object.keys(home).filter(function (k) { return new RegExp('(^|[/.])' + k.replace('.', '\\.') + '(/|$)').test(base); })[0];
+    var spot = where && q(home[where], copy);
+    if (spot) {
+      spot = spot.cloneNode(true);
+      qa('script,style,form,nav', spot).forEach(function (e) { e.remove(); });
+      spot = clean(spot.textContent).split(/\s+/).length >= 15 ? spot.innerHTML : null;
+    }
     // Lists of nothing but links ("more news", archives) aren't part of the article.
     qa('ul,ol', copy).forEach(function (l) {
       var li = qa('li', l), all = clean(l.textContent).length, linked = qa('a', l).reduce(function (a, x) { return a + clean(x.textContent).length; }, 0);
@@ -176,13 +192,7 @@ window.Alcove = (function () {
       html: '', words: 0
     };
     if (!meta('og:image') && !meta('twitter:image')) out.image = '';
-    // Where a site is known to put its article.
-    var home = { 'animenewsnetwork.com': '.KonaBody .meat, .KonaBody' }, where = Object.keys(home).filter(function (k) { return new RegExp('(^|[/.])' + k.replace('.', '\\.') + '(/|$)').test(base); })[0];
-    var spot = where && q(home[where], copy);
-    if (spot && clean(spot.textContent).split(/\s+/).length >= 40) {
-      qa('script,style,form,nav', spot).forEach(function (e) { e.remove(); });
-      r = Object.assign({}, r || {}, { content: spot.innerHTML, textContent: spot.textContent, whole: true });
-    }
+    if (spot) r = Object.assign({}, r || {}, { content: spot, whole: true });
     // On some pages the reader settles for a part. The box a site marks as its article has the rest.
     var most = null, had = r && r.textContent ? clean(r.textContent).split(/\s+/).length : 0;
     qa('[itemprop="articleBody"],#article-body,.article-body,.article__body,.entry-content,.article-content,.post-content', document).forEach(function (e) {
@@ -204,6 +214,7 @@ window.Alcove = (function () {
       out.html = t.innerHTML;
       out.words = clean(t.textContent).split(/\s+/).length;
     }
+    out.sure = !!(r && r.whole);
     return out;
   }
 
