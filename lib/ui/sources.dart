@@ -199,6 +199,8 @@ class _FeedRow extends StatelessWidget {
       builder: (h) => Container(
         color: h ? tk.panel : null, padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
         child: Row(children: [
+          SourceDot(f.uid),
+          const SizedBox(width: 4),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(f.title, style: ts(w: FontWeight.w600, c: f.muted ? tk.faint : tk.text)),
             Text(f.error.isNotEmpty ? f.error : [hostOf(f.site.isEmpty ? f.url : f.site), if (f.kind == 'letter') 'newsletter', if (f.muted) 'muted', if (f.checked != null) 'fetched ${ago(f.checked!)}'].join('  ·  '), style: ts(size: lk.uiSize - 1.5, c: f.error.isNotEmpty ? lk.warn : tk.faint)),

@@ -30,13 +30,20 @@ const accents = <String, (Color, Color)>{
   'Plum': (Color(0xFFC79BE0), Color(0xFF713B90)),
 };
 
+/// One for each source, told apart on dark and on light. (The first is never the accent's red.)
+const sourceColors = <(Color, Color)>[
+  (Color(0xFF6FB1FF), Color(0xFF1F63B5)), (Color(0xFFFFC04D), Color(0xFFA86A00)), (Color(0xFF6ED39B), Color(0xFF1E7F4B)), (Color(0xFFD893FF), Color(0xFF8A3BB8)),
+  (Color(0xFFFF7D7D), Color(0xFFBF2B2B)), (Color(0xFF4FD6DB), Color(0xFF0B7A80)), (Color(0xFFFF9FCB), Color(0xFFB9366F)), (Color(0xFFC5DB5B), Color(0xFF667500)),
+  (Color(0xFFFF9A57), Color(0xFFB5500F)), (Color(0xFFA3A0FF), Color(0xFF4B47C4)), (Color(0xFFD9B391), Color(0xFF7D5533)), (Color(0xFFB9C6D3), Color(0xFF5A6875)),
+];
+
 const readingFonts = ['Source Serif', 'Literata', 'Newsreader', 'Atkinson', 'Inter'];
 
 class Look extends ChangeNotifier {
   Look._();
   static final Look I = Look._();
   String toneId = 'night', accent = 'Press red', readFont = 'Source Serif';
-  double uiSize = isPhone ? 14 : 13.5, readSize = isPhone ? 18 : 19, readLine = 1.6, readWidth = 720;
+  double uiSize = isPhone ? 14 : 13.5, readSize = isPhone ? 18 : 19, readLine = 1.6, readWidth = 940;
   Timer? _t;
 
   Tone get t => tones.firstWhere((x) => x.id == toneId, orElse: () => tones.first);
@@ -59,7 +66,9 @@ class Look extends ChangeNotifier {
       uiSize = (m['uiSize'] as num?)?.toDouble() ?? uiSize;
       readSize = (m['readSize'] as num?)?.toDouble() ?? readSize;
       readLine = (m['readLine'] as num?)?.toDouble() ?? readLine;
-      readWidth = (m['readWidth'] as num?)?.toDouble() ?? readWidth;
+      final w = (m['readWidth'] as num?)?.toDouble();
+      // 1.1 made the column 30% wider; a width chosen before that grows with it, once.
+      if (w != null) readWidth = m['wide'] == true ? w : (w * 1.3 / 20).round() * 20;
     } catch (_) {}
   }
 
@@ -76,7 +85,7 @@ class Look extends ChangeNotifier {
     _t?.cancel();
     _t = Timer(const Duration(milliseconds: 300), () {
       try {
-        writeStringSafelySync(AppPaths.I.appearanceFile, jsonEncode({'tone': toneId, 'accent': accent, 'readFont': readFont, 'uiSize': uiSize, 'readSize': readSize, 'readLine': readLine, 'readWidth': readWidth}));
+        writeStringSafelySync(AppPaths.I.appearanceFile, jsonEncode({'tone': toneId, 'accent': accent, 'readFont': readFont, 'uiSize': uiSize, 'readSize': readSize, 'readLine': readLine, 'readWidth': readWidth, 'wide': true}));
       } catch (_) {}
     });
   }
@@ -88,7 +97,7 @@ class Look extends ChangeNotifier {
     uiSize = isPhone ? 14 : 13.5;
     readSize = isPhone ? 18 : 19;
     readLine = 1.6;
-    readWidth = 720;
+    readWidth = 940;
   });
 
   ThemeData theme() {

@@ -7,8 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/feeds.dart';
 import '../core/item_files.dart';
 import '../core/model.dart';
+import '../core/page_browser.dart' show alcoveAgent;
 import '../core/paths.dart';
 import '../core/store.dart';
 import '../core/urls.dart';
@@ -16,7 +18,7 @@ import 'widgets.dart';
 
 /// Small pictures for lists and the news, kept in the cache folder.
 class Thumbs {
-  static final List<(String, Completer<File?>)> _q = [], _asked = [];
+  static final List<(String, String, Completer<File?>)> _q = [], _asked = [];
   static final Map<String, Future<File?>> _busy = {};
   static final Map<String, File?> _have = {};
   static int _running = 0;
@@ -40,7 +42,7 @@ class Thumbs {
     return false;
   }
 
-  static Future<File?> get(String url) => _busy[url] ??= () {
+  static Future<File?> get(String url, {String from = ''}) => _busy[url] ??= () {
     final c = Completer<File?>();
     // What was asked for last goes first (it's what's on the screen now),
     // but within one screenful it's from the top down.
@@ -51,7 +53,7 @@ class Thumbs {
         _next();
       });
     }
-    _asked.add((url, c));
+    _asked.add((url, from, c));
     return c.future.whenComplete(() {
       _busy.remove(url); // In braces: returning it would make this wait for itself.
     });
@@ -59,9 +61,9 @@ class Thumbs {
 
   static void _next() {
     while (_running < 10 && _q.isNotEmpty) {
-      final (url, c) = _q.removeAt(0);
+      final (url, from, c) = _q.removeAt(0);
       _running++;
-      unawaited(_fetch(url).then((f) {
+      unawaited(_fetch(url, from).then((f) {
         _have[url] = f;
         c.complete(f);
       }).whenComplete(() {
@@ -71,7 +73,7 @@ class Thumbs {
     }
   }
 
-  static Future<File?> _fetch(String url) async {
+  static Future<File?> _fetch(String url, String from) async {
     File? no(String reason) {
       why[url] = (reason, DateTime.now());
       return null;
@@ -81,10 +83,12 @@ class Thumbs {
     if (!AppPaths.I.ensureCache()) return no('the cache folder can\'t be used');
     final c = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10)
-      ..userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+      // Its own name: Siliconera, for one, refuses programs that say they're Chrome.
+      ..userAgent = alcoveAgent;
     try {
       final req = await c.getUrl(Uri.parse(url));
       req.headers.set(HttpHeaders.acceptHeader, 'image/webp,image/*;q=0.8');
+      if (from.startsWith('http')) req.headers.set(HttpHeaders.refererHeader, '${Uri.parse(from).origin}/');
       final r = await req.close().timeout(const Duration(seconds: 20));
       if (r.statusCode != 200) return no('the site answered ${r.statusCode}');
       final b = <int>[];
@@ -107,8 +111,11 @@ class Thumbs {
 /// A picture by its web address: the copy saved with [files] if there is one,
 /// else from the thumbnail cache.
 class Pic extends StatefulWidget {
-  const Pic(this.url, {super.key, this.files, this.fit = BoxFit.cover, this.width, this.height, this.fallback, this.online = true, this.align = const Alignment(0, -0.4)});
+  const Pic(this.url, {super.key, this.files, this.from = '', this.fit = BoxFit.cover, this.width, this.height, this.fallback, this.online = true, this.align = const Alignment(0, -0.4)});
   final String url;
+
+  /// The page the picture is on.
+  final String from;
   final ItemFiles? files;
   final BoxFit fit;
   final double? width, height;
@@ -150,7 +157,7 @@ class _PicState extends State<Pic> {
     if (f == null) {
       if (Thumbs.failed(widget.url)) return setGone();
       final u = widget.url;
-      Thumbs.get(u).then((x) {
+      Thumbs.get(u, from: widget.from).then((x) {
         if (mounted && u == widget.url) setState(() => x == null ? gone = true : f = x);
       });
     }
@@ -162,16 +169,34 @@ class _PicState extends State<Pic> {
   Widget build(BuildContext context) {
     final fb = widget.fallback ?? ColoredBox(color: tk.raised, child: const SizedBox.expand());
     if (f == null) return SizedBox(width: widget.width, height: widget.height, child: gone ? fb : ColoredBox(color: tk.raised));
-    return LayoutBuilder(
-      builder: (c, b) {
-        final w = widget.width ?? (b.maxWidth.isFinite ? b.maxWidth : 800.0);
-        final px = (w * MediaQuery.devicePixelRatioOf(c)).round().clamp(32, 4096);
+    Widget draw(double w) {
+        final px = (w * MediaQuery.devicePixelRatioOf(context)).round().clamp(32, 4096);
         return Image(
           image: ResizeImage(FileImage(f!), width: px, policy: ResizeImagePolicy.fit), width: widget.width, height: widget.height, fit: widget.fit, alignment: widget.align, gaplessPlayback: true, filterQuality: FilterQuality.medium,
           errorBuilder: (_, _, _) => SizedBox(width: widget.width, height: widget.height, child: fb),
         );
-      },
-    );
+    }
+
+    final w = widget.width;
+    // (With a width of its own it can also be measured in advance.)
+    return w != null ? draw(w) : LayoutBuilder(builder: (_, b) => draw(b.maxWidth.isFinite ? b.maxWidth : 800));
+  }
+}
+
+/// A source's colour.
+Color sourceColor(String feed) {
+  final c = sourceColors[Feeds.I.colorOf(feed) % sourceColors.length];
+  return tk.dark ? c.$1 : c.$2;
+}
+
+class SourceDot extends StatelessWidget {
+  const SourceDot(this.feed, {super.key, this.hollow = false});
+  final String feed;
+  final bool hollow;
+  @override
+  Widget build(BuildContext context) {
+    final c = sourceColor(feed);
+    return Container(width: 8, height: 8, margin: const EdgeInsets.only(right: 7), decoration: BoxDecoration(color: hollow ? null : c, border: hollow ? Border.all(color: c.withValues(alpha: 0.75), width: 1.4) : null, shape: BoxShape.circle));
   }
 }
 

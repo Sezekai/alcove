@@ -25,7 +25,25 @@ class TestSite {
       r.write(s);
     }
 
-    if (path.startsWith('/article')) {
+    final body = '${[for (var i = 0; i < 9; i++) '<p>${Samples.words[i]} ${Samples.words[i + 3]} ${Samples.words[i + 5]}</p>'].join()}<p>The end of it.</p>';
+    if (path == '/late') {
+      // Its text arrives after the page has.
+      html('<title>Late</title><body><div id="app">Loading</div><script>setTimeout(function(){document.getElementById("app").innerHTML=${jsonEncode('<article><h1>Late</h1>$body<img src="/picky.jpg" width="800"></article>')}},3000)</script></body>');
+    } else if (path == '/moved') {
+      // Sends you on to another page once it has loaded.
+      html('<title>Moved</title><body><p>One moment</p><script>setTimeout(function(){location.href="/moved-here"},400)</script></body>');
+    } else if (path == '/moved-here') {
+      html('<title>Here</title><body><article><h1>Here</h1>$body</article></body>');
+    } else if (path == '/teaser') {
+      // Gives less than the feed did.
+      html('<title>Teaser</title><body><article><h1>Teaser</h1><p>${Samples.words[2]} ${Samples.words[4]} Join us to read on, and see everything we have written about this and much more.</p></article></body>');
+    } else if (path == '/check') {
+      // "Are you human", until the box is pressed.
+      html(q.cookies.any((c) => c.name == 'human') ? '<title>Checked</title><body><article><h1>Checked</h1>$body</article></body>' : '<title>Just a moment...</title><body><div class="cf-turnstile"></div><p>Verify you are human</p><button onclick="document.cookie=\'human=1\';location.reload()">I am</button></body>');
+    } else if (path == '/picky.jpg' && (q.headers.value('user-agent') ?? '').contains('Chrome')) {
+      r.statusCode = 403;
+      html('No');
+    } else if (path.startsWith('/article')) {
       html(_article);
     } else if (path.endsWith('.jpg')) {
       r.headers.contentType = ContentType('image', 'jpeg');

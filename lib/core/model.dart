@@ -144,10 +144,14 @@ class Story {
       feedTitle = r['feedTitle'] as String? ?? '',
       section = r['section'] as String? ?? '',
       kind = r['kind'] as String? ?? 'feed',
-      read = r['isRead'] == 1;
+      read = r['isRead'] == 1,
+      buzz = (r['buzz'] as num?)?.toDouble() ?? 0;
   final String uid, feed, url, canon, title, author, summary, image, grp, feedTitle, section, kind;
   final DateTime published;
   final bool full, read;
+
+  /// How much it's being talked about, from 0 (see Feeds._measure).
+  final double buzz;
 
   /// The same story from other sources.
   List<Story> also = [];

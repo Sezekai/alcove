@@ -4,11 +4,15 @@ import 'package:html/parser.dart' as hp;
 import 'package:xml/xml.dart';
 
 import 'htmlx.dart';
+import 'story_pictures.dart' show largerPicture;
 
 class ParsedStory {
-  ParsedStory({required this.id, required this.url, required this.title, this.author = '', this.html = '', this.summary = '', this.image = '', this.published});
+  ParsedStory({required this.id, required this.url, required this.title, this.author = '', this.html = '', this.summary = '', this.image = '', this.published, this.comments = 0});
   final String id, url, title, author, html, summary, image;
   final DateTime? published;
+
+  /// Comments (and points), when the feed counts them.
+  final int comments;
 }
 
 class ParsedFeed {
@@ -100,13 +104,23 @@ String _media(XmlElement e, String base) {
       best = x.getAttribute('url') ?? '';
     }
   }
-  return best.isEmpty ? '' : _abs(best, base);
+  return best.isEmpty ? '' : largerPicture(_abs(best, base));
 }
 
 String _firstImage(String html) => imagesIn(html).where((u) => !RegExp(r'feedburner|/pixel|gravatar|emoji|/smil', caseSensitive: false).hasMatch(u)).firstOrNull ?? '';
 String _sum(String html) {
   final s = plain(html).replaceFirst(RegExp(r'\s*(The post .* appeared first on .*|\[(…|&#8230;|\.\.\.)\]|Read more.?|Continue reading.*|Comments)\s*$'), '').trim();
   return s.length > 420 ? '${s.substring(0, 418)}…' : s;
+}
+
+/// `<slash:comments>`, or Hacker News' "Points: 120 # Comments: 45".
+int _talk(XmlElement i, String desc) {
+  final c = i.childElements.where((x) => x.name.prefix == 'slash' && x.name.local == 'comments').map((x) => int.tryParse(_t(x)) ?? 0).firstOrNull ?? 0;
+  var n = c;
+  for (final m in RegExp(r'(?:Points|# Comments):\s*(\d+)').allMatches(desc)) {
+    n += int.parse(m[1]!);
+  }
+  return n;
 }
 
 ParsedFeed _rss(XmlElement root, String address) {
@@ -127,7 +141,7 @@ ParsedFeed _rss(XmlElement root, String address) {
         final img = _media(i, address);
         return ParsedStory(
           id: guid.isEmpty ? link : guid, url: link, title: plain(_t(_plainKid(i, 'title'))), author: plain(_t(_kids(i, 'creator').firstOrNull ?? _plainKid(i, 'author'))),
-          html: html, summary: _sum(desc.isEmpty ? full : desc), image: img.isNotEmpty ? img : _firstImage(html), published: feedDate(_t(_plainKid(i, 'pubdate'))) ?? feedDate(_t(_kids(i, 'date').firstOrNull)),
+          html: html, summary: _sum(desc.isEmpty ? full : desc), image: img.isNotEmpty ? img : _firstImage(html), published: feedDate(_t(_plainKid(i, 'pubdate'))) ?? feedDate(_t(_kids(i, 'date').firstOrNull)), comments: _talk(i, desc),
         );
       }(),
   ]);

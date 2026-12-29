@@ -39,6 +39,9 @@ class SaveTrouble implements Exception {
   String toString() => detail.isEmpty ? kind.label : '${kind.label}: $detail';
 }
 
+/// How Alcove names itself when it asks a site for something directly.
+const alcoveAgent = 'Mozilla/5.0 (compatible; Alcove/1.0; feed reader; +https://github.com/Sezekai/alcove)';
+
 /// The browser Alcove saves with: the real thing (WebView2 on Windows, the
 /// system WebView on Android) running out of sight, sharing its sign-ins with
 /// the browser screen inside the app.
@@ -230,12 +233,24 @@ class PageBrowser {
   /// Runs one of the page reader's functions, however long it takes, and
   /// brings its answer back in pieces (some are tens of megabytes).
   Future<dynamic> call(String fn, {List<Object?> args = const [], Duration timeout = const Duration(seconds: 60), void Function(String note)? onNote, bool Function()? stop}) async {
-    final id = '${await js('Alcove.start(${jsonEncode(fn)}, ${jsonEncode(args)})')}'.replaceAll('"', '');
+    // A page that sends you on to another one (the BBC's .co.uk to .com) takes Alcove's tools with it: they're put back.
+    Future<String> begin() async {
+      if (await js('typeof window.Alcove') != 'object') await _addTools();
+      return '${await js('Alcove.start(${jsonEncode(fn)}, ${jsonEncode(args)})')}'.replaceAll('"', '');
+    }
+
+    var id = await begin(), lost = 0;
     final end = DateTime.now().add(timeout);
     var pause = 60;
     while (true) {
-      final raw = await js('Alcove.poll(${jsonEncode(id)})');
+      final raw = await js('window.Alcove ? Alcove.poll(${jsonEncode(id)}) : null');
       final m = raw is String ? jsonDecode(raw) as Map : const {};
+      if (raw is! String && await js('typeof window.Alcove') != 'object') {
+        if (++lost > 4) throw SaveTrouble(Trouble.other, 'The page kept changing.');
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        id = await begin();
+        continue;
+      }
       if (m['done'] == true) {
         if ((m['error'] as String? ?? '').isNotEmpty) throw SaveTrouble(Trouble.other, m['error'] as String);
         final n = m['length'] as int? ?? 0;
@@ -282,13 +297,19 @@ class PageBrowser {
   static String? _agent;
 
   Future<({int status, String type, List<int> bytes})> download(String url, {String referer = '', int max = 60 << 20}) async {
+    final r = await _download(url, referer: referer, max: max);
+    // Some sites turn down a program that calls itself a browser, and are happy with one that says what it is.
+    return r.status == 403 ? _download(url, referer: referer, max: max, agent: alcoveAgent) : r;
+  }
+
+  Future<({int status, String type, List<int> bytes})> _download(String url, {String referer = '', int max = 60 << 20, String agent = ''}) async {
     final u = Uri.parse(url);
     if (!u.scheme.startsWith('http')) throw const FormatException('Not a web address');
     if (_host.isNotEmpty && AdBlock.I.blocks(url, _host)) return (status: 204, type: '', bytes: <int>[]);
     _agent ??= '${await js('navigator.userAgent')}'.replaceAll('"', '');
     final c = HttpClient()
       ..connectionTimeout = const Duration(seconds: 12)
-      ..userAgent = _agent;
+      ..userAgent = agent.isEmpty ? _agent : agent;
     try {
       final req = await c.getUrl(u);
       if (referer.isNotEmpty) req.headers.set(HttpHeaders.refererHeader, '${Uri.parse(referer).origin}/');

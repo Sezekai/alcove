@@ -15,10 +15,13 @@ import 'widgets.dart';
 /// spoilers, straight from the clean HTML. Nothing in it can run, and nothing
 /// is fetched for a saved page.
 class HtmlView extends StatefulWidget {
-  const HtmlView(this.html, {super.key, this.files, this.online = false, required this.style, this.onLink, this.onLinkMenu, this.onPost, this.mark = const [], this.dropCap = false});
+  const HtmlView(this.html, {super.key, this.files, this.online = false, this.from = '', required this.style, this.onLink, this.onLinkMenu, this.onPost, this.mark = const [], this.dropCap = false});
   final String html;
   final ItemFiles? files;
   final bool online;
+
+  /// The page this came from (sites like to be told where their pictures are shown).
+  final String from;
   final TextStyle style;
   final void Function(String url)? onLink;
   final void Function(String url, Offset at)? onLinkMenu;
@@ -227,7 +230,7 @@ class _HtmlViewState extends State<HtmlView> {
         decoration: BoxDecoration(color: h ? tk.raised : tk.panel, border: Border.all(color: tk.line2), borderRadius: radius),
         child: Row(
           children: [
-            if (thumb.isNotEmpty) SizedBox(width: 128, height: 72, child: Pic(thumb, files: widget.files, online: widget.online)),
+            if (thumb.isNotEmpty) SizedBox(width: 128, height: 72, child: Pic(thumb, files: widget.files, from: widget.from, online: widget.online)),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -255,7 +258,7 @@ class _HtmlViewState extends State<HtmlView> {
     final w = double.tryParse(e.attributes['width'] ?? ''), h = double.tryParse(e.attributes['height'] ?? '');
     if (f == null && !widget.online) return _lost(src);
     if (f == null) {
-      return ConstrainedBox(constraints: const BoxConstraints(maxHeight: 640), child: ClipRRect(borderRadius: radius, child: Pic(src, fit: BoxFit.contain, align: Alignment.centerLeft, fallback: const SizedBox.shrink())));
+      return ConstrainedBox(constraints: const BoxConstraints(maxHeight: 640), child: ClipRRect(borderRadius: radius, child: Pic(src, from: widget.from, fit: BoxFit.contain, align: Alignment.centerLeft, fallback: const SizedBox.shrink())));
     }
     final at = _pics.length;
     _pics.add((f, alt));

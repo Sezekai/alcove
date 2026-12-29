@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show log;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart' show InAppWebViewController;
 
 import 'catalog.dart';
 import 'db.dart';
@@ -15,6 +18,7 @@ import 'model.dart';
 import 'page_browser.dart';
 import 'settings.dart';
 import 'store.dart';
+import 'story_pictures.dart';
 import 'urls.dart';
 
 class FoundFeed {
@@ -120,7 +124,7 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
 
   static HttpClient _client() => HttpClient()
     ..connectionTimeout = const Duration(seconds: 15)
-    ..userAgent = 'Mozilla/5.0 (compatible; Alcove/1.0; feed reader; +https://github.com/Sezekai/alcove)';
+    ..userAgent = alcoveAgent;
 
   static Future<({int status, String body, String etag, String modified, String address})> _fetch(String url, {String etag = '', String modified = ''}) async {
     final c = _client();
@@ -261,7 +265,70 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
     if (!job.cancelled && (only == null || list.length == feeds().length)) Settings.I.set('newsFetched', DateTime.now().toIso8601String());
     notifyListeners();
     if (fresh > 0) onNew?.call(fresh);
+    findPictures();
     return '${plural(fresh, 'new story', 'new stories')}${bad > 0 ? ', ${plural(bad, 'source')} didn\'t answer' : ''}';
+  }
+
+  static const pictureJob = 'Finding pictures';
+
+  /// Between two pages of the same site.
+  static Duration pictureGap = const Duration(milliseconds: 900);
+
+  /// Many feeds send no picture, or one the size of a stamp. The story's own page names its picture, so that's
+  /// looked up: only the top of the page is read, one page at a time from each site, once for each story.
+  void findPictures({bool again = false}) {
+    if (again ? Jobs.I.queue.any((j) => j.name == pictureJob) : Jobs.I.isQueued(pictureJob)) return;
+    final want = <String, List<({String uid, String feed, String url, String have})>>{}, per = <String, int>{};
+    final since = DateTime.now().subtract(const Duration(days: 7)).millisecondsSinceEpoch;
+    for (final r in _db.raw.select('SELECT s.uid, s.feed, s.url, s.image FROM stories s JOIN feeds f ON f.uid=s.feed AND f.deleted=0 AND f.muted=0 WHERE s.looked=0 AND s.published>? ORDER BY s.published DESC', [since])) {
+      final have = r['image'] as String, url = r['url'] as String;
+      if (!url.startsWith('http') || !smallPicture(have)) continue;
+      if ((per[r['feed'] as String] = (per[r['feed'] as String] ?? 0) + 1) > 30) continue;
+      (want[Uri.tryParse(url)?.host ?? ''] ??= []).add((uid: r['uid'] as String, feed: r['feed'] as String, url: url, have: have));
+    }
+    if (want.isEmpty) return;
+    Jobs.I.add(Job(pictureJob, (job) async {
+      final total = want.values.fold<int>(0, (a, l) => a + l.length), hosts = Queue.of(want.values);
+      var done = 0, found = 0;
+      job.progress(0, total: total, detail: plural(total, 'story', 'stories'));
+      var shown = DateTime.now();
+      Future<void> worker() async {
+        while (true) {
+          if (!await job.checkpoint() || hosts.isEmpty) return;
+          final l = hosts.removeFirst();
+          for (final (k, x) in l.indexed) {
+            // Anything else that's waiting goes first; the rest of the pictures come after it.
+            if (!await job.checkpoint() || Jobs.I.queue.isNotEmpty) return;
+            if (k > 0) await Future<void>.delayed(pictureGap);
+            final r = await pictureOf(x.url, have: x.have);
+            if (r.stop) {
+              // It doesn't want these visits. A refusal is remembered; "slow down" means another time.
+              if (r.refused) {
+                for (final y in l.skip(k)) {
+                  _db.raw.execute('UPDATE stories SET looked=1 WHERE uid=?', [y.uid]);
+                }
+              }
+              job.progress(done += l.length - k);
+              break;
+            }
+            // A picture that's the same on every page is the site's sign, not the story's.
+            final ok = r.url.isNotEmpty && _db.raw.select('SELECT 1 FROM stories WHERE feed=? AND image=? AND uid<>? LIMIT 1', [x.feed, r.url, x.uid]).isEmpty;
+            ok ? _db.raw.execute('UPDATE stories SET image=?, looked=2 WHERE uid=?', [r.url, x.uid]) : _db.raw.execute('UPDATE stories SET looked=1 WHERE uid=?', [x.uid]);
+            if (ok) found++;
+            job.progress(++done, detail: '${hostOf(x.url)} · ${plural(found, 'picture')} found');
+            if (found > 0 && DateTime.now().difference(shown).inSeconds >= 4) {
+              shown = DateTime.now();
+              notifyListeners();
+            }
+          }
+        }
+      }
+
+      await Future.wait([for (var i = 0; i < 6; i++) worker()]);
+      if (found > 0) notifyListeners();
+      if (!job.cancelled && Jobs.I.queue.isNotEmpty) scheduleMicrotask(() => findPictures(again: true));
+      return '${plural(found, 'picture')} found';
+    }));
   }
 
   int _take(Feed f, ParsedFeed p) {
@@ -278,12 +345,16 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
         if (at.isBefore(oldest)) continue;
         final had = _db.raw.select('SELECT title, full FROM stories WHERE uid=?', [uid]).firstOrNull;
         if (had == null) {
-          _db.raw.execute('INSERT INTO stories(uid,feed,url,canon,title,author,summary,html,image,published,got) VALUES(?,?,?,?,?,?,?,?,?,?,?)', [
-            uid, f.uid, s.url, canon(s.url), s.title.isEmpty ? s.summary : s.title, s.author, s.summary, s.html, s.image, (at.isAfter(DateTime.now()) ? DateTime.now() : at).millisecondsSinceEpoch, nowMs(),
+          _db.raw.execute('INSERT INTO stories(uid,feed,url,canon,title,author,summary,html,image,published,got,comments) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', [
+            uid, f.uid, s.url, canon(s.url), s.title.isEmpty ? s.summary : s.title, s.author, s.summary, s.html, s.image, (at.isAfter(DateTime.now()) ? DateTime.now() : at).millisecondsSinceEpoch, nowMs(), s.comments,
           ]);
           n++;
-        } else if (had['full'] != 1) {
-          _db.raw.execute('UPDATE stories SET title=?, summary=?, html=?, image=CASE WHEN ?<>\'\' THEN ? ELSE image END WHERE uid=?', [s.title.isEmpty ? s.summary : s.title, s.summary, s.html, s.image, s.image, uid]);
+          continue;
+        }
+        if (s.comments > 0) _db.raw.execute('UPDATE stories SET comments=? WHERE uid=?', [s.comments, uid]);
+        if (had['full'] != 1) {
+          // (A better picture found on the story's own page stays.)
+          _db.raw.execute('UPDATE stories SET title=?, summary=?, html=?, image=CASE WHEN ?<>\'\' AND looked<2 THEN ? ELSE image END WHERE uid=?', [s.title.isEmpty ? s.summary : s.title, s.summary, s.html, s.image, s.image, uid]);
         }
       }
     });
@@ -323,7 +394,7 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
 
   void _group() {
     final since = DateTime.now().subtract(const Duration(days: 4)).millisecondsSinceEpoch;
-    final rs = _db.raw.select('SELECT uid, feed, canon, title, published FROM stories WHERE published>? ORDER BY published', [since]);
+    final rs = _db.raw.select('SELECT uid, feed, canon, title, published, comments, buzz FROM stories WHERE published>? ORDER BY published', [since]);
     final groups = <({String id, int first, Set<String> words, Set<String> links})>[];
     final byWord = <String, Set<int>>{}, byLink = <String, int>{};
     final out = <String, String>{};
@@ -354,6 +425,7 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
       if (link.isNotEmpty) byLink[link] = g;
       out[r['uid'] as String] = groups[g].id;
     }
+    _measure(rs, out);
     _db.tx(() {
       final st = _db.raw.prepare('UPDATE stories SET grp=? WHERE uid=? AND grp<>?');
       for (final e in out.entries) {
@@ -361,6 +433,57 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
       }
       st.close();
     });
+  }
+
+  /// How talked-about each story is: its telling words that several sources are using, and its
+  /// comments next to what's usual for its own source (so a site with a busy forum doesn't win everything).
+  void _measure(List<Map<String, Object?>> rs, Map<String, String> grp) {
+    final by = <String, Set<String>>{}, said = <String, List<int>>{};
+    final words = [for (final r in rs) keyWords(r['title'] as String)];
+    for (final (i, r) in rs.indexed) {
+      for (final w in words[i]) {
+        if (w.length > 2) (by[w] ??= {}).add(r['feed'] as String);
+      }
+      final c = r['comments'] as int? ?? 0;
+      if (c > 0) (said[r['feed'] as String] ??= []).add(c);
+    }
+    for (final l in said.values) {
+      l.sort();
+    }
+    _db.tx(() {
+      final st = _db.raw.prepare('UPDATE stories SET buzz=? WHERE uid=?');
+      for (final (i, r) in rs.indexed) {
+        final n = [for (final w in words[i]) by[w]?.length ?? 0]..sort((a, b) => b.compareTo(a));
+        // One shared word can be chance; two or three together are a subject.
+        final subject = n.length < 2 ? 0.0 : [for (final x in n.take(3)) x < 2 ? 0.0 : (log(x) * 0.45).clamp(0.0, 1.0)].fold(0.0, (a, b) => a + b);
+        final c = r['comments'] as int? ?? 0, l = said[r['feed']];
+        final talk = c == 0 || l == null ? 0.0 : (log(1 + c / (l[l.length ~/ 2] + 2)) * 0.9).clamp(0.0, 1.6);
+        final b = double.parse((subject + talk).toStringAsFixed(3));
+        if (((r['buzz'] as num?) ?? 0) != b) st.execute([b, r['uid']]);
+      }
+      st.close();
+    });
+  }
+
+  /* ---- each source's colour ---- */
+
+  /// Which colour a source has. Within a section no two are alike (until the colours run out).
+  int colorOf(String feed) {
+    if (_colors.isEmpty) {
+      final n = <String, int>{};
+      for (final r in _db.raw.select('SELECT uid, section FROM feeds WHERE deleted=0 ORDER BY added, title COLLATE NOCASE, uid')) {
+        final s = r['section'] as String;
+        _colors[r['uid'] as String] = n[s] = (n[s] ?? -1) + 1;
+      }
+    }
+    return _colors[feed] ?? 0;
+  }
+
+  final Map<String, int> _colors = {};
+  @override
+  void notifyListeners() {
+    _colors.clear();
+    super.notifyListeners();
   }
 
   /* ---- reading ---- */
@@ -383,7 +506,7 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
       a.addAll(['%${text.trim()}%', '%${text.trim()}%']);
     }
     final rs = _db.raw.select('''
-SELECT stories.uid, stories.feed, stories.url, stories.canon, stories.title, stories.author, stories.summary, stories.image, stories.published, stories.full, stories.grp,
+SELECT stories.uid, stories.feed, stories.url, stories.canon, stories.title, stories.author, stories.summary, stories.image, stories.published, stories.full, stories.grp, stories.buzz,
  feeds.title feedTitle, feeds.section section, feeds.kind kind, COALESCE(marks.read,0) isRead
 FROM stories JOIN feeds ON feeds.uid=stories.feed LEFT JOIN marks ON marks.uid=stories.uid
 WHERE ${w.join(' AND ')} ORDER BY published DESC LIMIT ?''', [...a, limit * 2]);
@@ -407,10 +530,39 @@ WHERE ${w.join(' AND ')} ORDER BY published DESC LIMIT ?''', [...a, limit * 2]);
     return out.length > limit ? out.sublist(0, limit) : out;
   }
 
-  /// What leads the front page: covered by the most places, then freshest.
+  /// How popular a story is now. Nobody publishes how many people read a story, so it's judged by how many
+  /// of your sources cover it, how much its subject is talked about across them, and its comments; then by age.
   static double weight(Story s) {
     final h = DateTime.now().difference(s.published).inMinutes / 60;
-    return (1 + s.also.length * 1.6 + (s.image.isNotEmpty ? 0.5 : 0) + (s.read ? -1.2 : 0)) / (1 + h / 14);
+    return (1 + s.also.length * 1.6 + s.buzz + (s.image.isNotEmpty ? 0.4 : 0)) / (1 + h / 20);
+  }
+
+  /// The most popular first, with the sources mixed: one source doesn't follow itself while others have something to show.
+  static List<Story> popular(List<Story> l) {
+    final left = [for (final s in l) (s, weight(s))]..sort((a, b) => b.$2.compareTo(a.$2));
+    final by = <String, Queue<(Story, double)>>{};
+    for (final x in left) {
+      (by[x.$1.feed] ??= Queue()).add(x);
+    }
+    final gap = (by.length - 1).clamp(0, 5), last = <String, int>{}, out = <Story>[];
+    while (by.isNotEmpty) {
+      String? pick;
+      var best = -1.0;
+      for (final e in by.entries) {
+        final ago = out.length - (last[e.key] ?? -99);
+        // Just shown: it has to be far better than anything else to be shown again so soon.
+        final w = e.value.first.$2 * (ago > gap ? 1 : 0.02 * ago);
+        if (w > best) {
+          best = w;
+          pick = e.key;
+        }
+      }
+      final q = by[pick]!;
+      out.add(q.removeFirst().$1);
+      last[pick!] = out.length - 1;
+      if (q.isEmpty) by.remove(pick);
+    }
+    return out;
   }
 
   Story? story(String uid) {
@@ -433,24 +585,84 @@ WHERE ${w.join(' AND ')} ORDER BY published DESC LIMIT ?''', [...a, limit * 2]);
 
   int get unread => _db.raw.select('SELECT COUNT(*) c FROM stories s JOIN feeds f ON f.uid=s.feed AND f.deleted=0 AND f.muted=0 LEFT JOIN marks m ON m.uid=s.uid WHERE COALESCE(m.read,0)=0').first['c'] as int;
 
-  /// Does the feed give only a taste of the article?
-  bool isShort(Story s) => !s.full && textOf(html(s.uid)).split(RegExp(r'\s+')).length < 180;
+  int _words(String h) => h.isEmpty ? 0 : textOf(h).split(RegExp(r'\s+')).length;
 
-  /// Reads the whole article from its own page, for feeds that only send the start.
-  Future<String> fetchFull(Story s) async {
-    final b = await PageBrowser.open();
+  /// Does the feed give only a taste of the article?
+  bool isShort(Story s) => !s.full && _words(html(s.uid)) < 180;
+
+  /// Should the whole article be fetched when it's opened? Newsletters come whole, when they come with any text.
+  bool wantsFull(Story s) => !s.full && s.url.startsWith('http') && (s.kind != 'letter' || isShort(s));
+
+  int _open = 0;
+
+  /// Reads the whole article from its own page. [onStep] is told how far it is and what it's doing.
+  Future<String> fetchFull(Story s, {void Function(double f, String what)? onStep}) async {
+    // (Going through stories quickly shouldn't open a dozen pages at once.)
+    while (_open >= 3) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    _open++;
+    PageBrowser? b;
     try {
+      onStep?.call(0.05, 'Opening the page');
+      b = await PageBrowser.open();
+      b.trace = (w) {
+        final n = w.startsWith('progress ') ? int.tryParse(w.substring(9)) : null;
+        if (n != null) onStep?.call(0.1 + 0.65 * n / 100, 'Loading the page');
+      };
       await b.go(s.url);
+      onStep?.call(0.8, 'Reading the article');
       await b.call('ready', args: [12000]);
-      final p = '${await b.call('problem') ?? ''}';
-      if (p.isNotEmpty) throw SaveTrouble(switch (p) { 'gone' => Trouble.gone, 'signin' => Trouble.signIn, 'blocked' => Trouble.blocked, 'human' => Trouble.human, _ => Trouble.other });
-      final d = await b.call('article');
-      final h = d is Map ? cleanHtml('${d['html'] ?? ''}', base: await b.address) : '';
-      if (h.isEmpty || textOf(h).length < textOf(html(s.uid)).length) throw SaveTrouble(Trouble.empty);
-      _db.raw.execute("UPDATE stories SET html=?, full=1, image=CASE WHEN image='' THEN ? ELSE image END WHERE uid=?", [h, '${(d as Map)['image'] ?? ''}', s.uid]);
-      return h;
+      return await _read(b, s, onStep: onStep);
     } finally {
-      unawaited(b.close());
+      _open--;
+      if (b != null) unawaited(b.close());
+    }
+  }
+
+  Future<String> _read(PageBrowser b, Story s, {void Function(double f, String what)? onStep, int wait = 12}) async {
+    final feed = _words(html(s.uid));
+    // Some sites check the browser for a few seconds and then let it in by themselves. That's waited for, and nothing more.
+    var p = '${await b.call('problem') ?? ''}';
+    for (var k = 0; k < wait && p == 'human'; k++) {
+      onStep?.call(0.82, 'The site is checking the browser');
+      await Future<void>.delayed(const Duration(seconds: 1));
+      p = '${await b.call('problem') ?? ''}';
+    }
+    if (p.isNotEmpty) throw SaveTrouble(switch (p) { 'gone' => Trouble.gone, 'signin' => Trouble.signIn, 'blocked' => Trouble.blocked, 'human' => Trouble.human, _ => Trouble.other });
+    var h = '', image = '';
+    // A page that puts its text in late is given time to do it.
+    for (var k = 0; k < 10; k++) {
+      final d = await b.call('article');
+      h = d is Map ? cleanHtml('${d['html'] ?? ''}', base: await b.address) : '';
+      image = d is Map ? '${d['image'] ?? ''}' : '';
+      if (_words(h) >= 80 || (_words(h) > 25 && k > 3)) break;
+      onStep?.call(0.85 + k * 0.012, 'Waiting for the page to fill in');
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+    }
+    final n = _words(h);
+    if (n < feed * 0.95 && feed >= 120) {
+      // The feed already had all of it, and more than the page gives.
+      h = html(s.uid);
+    } else if (n < 15 || n < feed) {
+      throw SaveTrouble(Trouble.empty);
+    }
+    if (RegExp(r'favicon|/logo', caseSensitive: false).hasMatch(image)) image = '';
+    _db.raw.execute("UPDATE stories SET html=?, full=1, image=CASE WHEN image='' THEN ? ELSE image END WHERE uid=?", [h, image, s.uid]);
+    return h;
+  }
+
+  /// Reads the article from a page that's open on the screen, if it isn't here yet.
+  Future<void> readFrom(InAppWebViewController c, Story s) async {
+    if (story(s.uid)?.full ?? true) return;
+    try {
+      final at = Uri.tryParse('${await c.getUrl()}'), own = Uri.tryParse(s.url);
+      // (Not from some other page you've gone on to.)
+      if (at == null || own == null || hostOf('$at') != hostOf(s.url) || at.path.length < 2 && own.path.length > 2) return;
+      await _read(await PageBrowser.onScreen(c), s, wait: 0);
+      notifyListeners();
+    } catch (_) {
+      // Still being checked, or not an article. It's tried again when the page next loads.
     }
   }
 }

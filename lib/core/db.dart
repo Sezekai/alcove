@@ -87,6 +87,11 @@ CREATE TABLE IF NOT EXISTS clock(tbl TEXT NOT NULL, uid TEXT NOT NULL, field TEX
 CREATE INDEX IF NOT EXISTS clock_seq ON clock(seq);
 CREATE TABLE IF NOT EXISTS firefox(id INTEGER PRIMARY KEY, url TEXT, canon TEXT, title TEXT, site TEXT, folder TEXT, tags TEXT, created INTEGER, ticked INTEGER DEFAULT 0, have INTEGER DEFAULT 0);
 ''');
+    // Added in 1.1: comments and points (from the feed), how talked-about a story is, and whether a better picture was looked for.
+    final have = {for (final r in raw.select('PRAGMA table_info(stories)')) r['name'] as String};
+    for (final (n, t) in [('comments', 'INTEGER DEFAULT 0'), ('buzz', 'REAL DEFAULT 0'), ('looked', 'INTEGER DEFAULT 0')]) {
+      if (!have.contains(n)) raw.execute('ALTER TABLE stories ADD COLUMN $n $t');
+    }
     raw.execute('PRAGMA user_version=$version');
   }
 

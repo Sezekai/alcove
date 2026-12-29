@@ -1,15 +1,19 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter_inappwebview/flutter_inappwebview.dart' show CookieManager, WebUri;
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import 'core/adblock.dart';
 import 'core/catalog.dart';
+import 'core/feed_parse.dart';
 import 'core/feeds.dart';
+import 'core/htmlx.dart';
 import 'core/item_files.dart';
 import 'core/jobs.dart';
 import 'core/log.dart';
+import 'core/model.dart';
 import 'core/page_browser.dart';
 import 'core/paths.dart';
 import 'core/platform.dart';
@@ -23,6 +27,7 @@ import 'samples.dart';
 import 'test_site.dart';
 import 'ui/app.dart' show PhoneShell;
 import 'ui/browser.dart';
+import 'ui/front.dart' show showSection;
 import 'ui/nav.dart';
 import 'ui/pic.dart';
 import 'ui/widgets.dart';
@@ -94,10 +99,21 @@ Future<void> _shots() async {
   check(Settings.I.raindropToken == 'a token é' && (!Platform.isWindows || !Settings.I.s('raindrop').contains('token')), 'the Raindrop token is kept, and locked on Windows');
   Settings.I.raindropToken = '';
   await _shot('${pre}front', 2500);
-  final s = Feeds.I.stories().first;
+  final s = Feeds.popular(Feeds.I.stories()).first;
   n.open(Reading.story(s.uid));
   await _shot('${pre}story');
+  if (!isPhone) {
+    Settings.I.set('beside', true);
+    await _shot('story-beside');
+    Settings.I.set('beside', false);
+  }
   n.back();
+  final gaming = Feeds.I.feeds().firstWhere((f) => f.section == 'Gaming');
+  showSection('Gaming');
+  await _shot('${pre}section', 1500);
+  showSection('Gaming', only: gaming.uid);
+  await _shot('${pre}section-one-source', 1200);
+  showSection('');
   n.go(PageId.inbox);
   await _shot('${pre}inbox', 1500);
   n.go(PageId.library);
@@ -245,6 +261,7 @@ Future<void> _save() async {
   final pb = Store.I.files(Store.I.item(parts.uid)!).readingBody();
   check(pb.contains('End of part 1') && pb.contains('End of part 3'), 'an article in parts is joined');
   check(!pb.contains('Promo words'), 'a part hidden by hand is left out');
+  await _stories(b);
   // The drive isn't there.
   if (Platform.isWindows) {
     final lib = AppPaths.I.library;
@@ -266,6 +283,47 @@ Future<void> _save() async {
   final back = await Store.I.rebuildFromFolders((_, _) {});
   check(back == count && Store.I.threads.total(th.uid) == 262, 'a lost library is rebuilt from its folders ($back of $count)');
   await site.stop();
+}
+
+/// News stories whose pages are awkward in the ways real ones are.
+Future<void> _stories(String b) async {
+  final feed = Feeds.idFor('$b/feed');
+  Store.I.db.put('feeds', feed, {'url': '$b/feed', 'title': 'Test Paper', 'section': 'Tech', 'kind': 'feed', 'deleted': 0, 'muted': 0, 'added': 1});
+  final long = [for (var i = 0; i < 14; i++) '<p>${Samples.words[i]} ${Samples.words[(i + 2) % 14]} From the feed.</p>'].join();
+  Story make(String p, [String html = '<p>Only the start.</p>']) {
+    Feeds.I.takeForTest(feed, ParsedStory(id: p, url: '$b/$p', title: 'Story $p', html: html, summary: 'Start', image: p == 'late' ? '$b/picky.jpg' : '', published: DateTime.now()));
+    return Feeds.I.stories(feed: feed, grouped: false).firstWhere((s) => s.url.endsWith('/$p'));
+  }
+
+  Future<String> open(Story s) async {
+    Nav.I.open(Reading.story(s.uid));
+    await _until(() => Feeds.I.story(s.uid)!.full, seconds: 40);
+    final h = Feeds.I.html(s.uid);
+    await _shot('real-story-${s.url.split('/').last}', 1500);
+    Nav.I.back();
+    return h;
+  }
+
+  final late_ = make('late');
+  final lh = await open(late_);
+  check(lh.contains('The end of it') && lh.contains('/picky.jpg'), 'opening a story brings the whole article by itself, even when the page fills in late');
+  check(Thumbs.now('$b/picky.jpg') != null, 'a picture that\'s refused to "Chrome" arrives under Alcove\'s own name (${Thumbs.why['$b/picky.jpg']?.$1})');
+  check((await open(make('moved'))).contains('The end of it'), 'a page that sends you on to another is followed');
+  check((await open(make('teaser', long))).contains('From the feed'), 'when the feed has more than the page, the feed\'s text stays and nothing is called empty');
+  if (Platform.isWindows) {
+    // "Are you human": said plainly, and once it's done in the page beside, the article comes in by itself.
+    final c = make('check');
+    Nav.I.open(Reading.story(c.uid));
+    await _wait(22000);
+    check(!Feeds.I.story(c.uid)!.full, 'a human check isn\'t got around');
+    await _shot('real-story-check', 300);
+    await CookieManager.instance(webViewEnvironment: PageBrowser.env).setCookie(url: WebUri('$b/check'), name: 'human', value: '1');
+    Settings.I.set('beside', true);
+    check(await _until(() => Feeds.I.story(c.uid)!.full, seconds: 40), 'after the check, the article comes in from the page beside');
+    await _shot('real-story-beside', 2500);
+    Settings.I.set('beside', false);
+    Nav.I.back();
+  }
 }
 
 Future<void> _real() async {
@@ -329,18 +387,38 @@ Future<void> _realNews() async {
   _out.writeln('  lead: ${top.image} now=${Thumbs.now(top.image)?.lengthSync()} why=${Thumbs.why[top.image]?.$1}');
   await _shot('real-news-later', 3000);
   check(came.nonNulls.length >= pics.length * 0.8, 'news pictures arrive (${came.nonNulls.length} of ${pics.length})');
-  var whole = 0;
-  final short = l.where((s) => Feeds.I.isShort(s) && s.kind != 'letter').toList();
-  for (final s in {for (final x in short) x.feed: x}.values.take(6)) {
+  final by = <String, List<Story>>{};
+  for (final x in Feeds.I.stories(limit: 5000, grouped: false)) {
+    (by[x.feedTitle] ??= []).add(x);
+  }
+  var whole = 0, tried = 0;
+  for (final e in by.entries) {
+    final with_ = e.value.where((s) => s.image.isNotEmpty).length;
+    final s = e.value.first, w = Stopwatch()..start();
+    tried++;
+    String said;
     try {
       final h = await Feeds.I.fetchFull(s);
       whole++;
-      _out.writeln('  whole article from ${s.feedTitle}: ${h.length} letters');
-    } catch (e) {
-      _out.writeln('  not from ${s.feedTitle}: $e');
+      final pics = imagesIn(h).take(5).toList(), got = await Future.wait(pics.map((u) => Thumbs.get(u, from: s.url).timeout(const Duration(seconds: 40), onTimeout: () => null)));
+      said = '${textOf(h).split(RegExp(r'\s+')).length} words, pictures in it ${got.nonNulls.length} of ${pics.length}';
+      for (final (i, u) in pics.indexed) {
+        if (got[i] == null) said += ' [${Thumbs.why[u]?.$1} $u]';
+      }
+    } catch (x) {
+      said = 'NOT: $x';
     }
+    _out.writeln('  ${e.key}: thumbnails $with_ of ${e.value.length} · ${w.elapsedMilliseconds} ms · $said · ${s.url}');
   }
-  check(whole >= 3, 'whole articles fetched for short feeds ($whole of 6)');
+  check(whole >= tried - 3, 'whole articles fetched ($whole of $tried sources)');
+  final pop = Feeds.popular(Feeds.I.stories(section: 'Gaming'));
+  _out.writeln('  Gaming, most popular: ${pop.take(12).map((s) => '\n    ${s.feedTitle} +${s.also.length} buzz ${s.buzz} ${ago(s.published)}: ${s.title}').join()}');
+  showSection('Gaming');
+  await _shot('real-section', 6000);
+  showSection('Anime');
+  await _shot('real-section-anime', 6000);
+  showSection('');
+  await _shot('real-front', 5000);
 }
 
 /* ---- the PC and the phone together ---- */

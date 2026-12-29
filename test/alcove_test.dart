@@ -170,6 +170,44 @@ void main() {
     expect(Feeds.I.stories(), isEmpty);
   });
 
+  test('a story without a picture gets the one its own page names', () async {
+    Feeds.pictureGap = Duration.zero;
+    final s = await HttpServer.bind(InternetAddress.loopbackIPv4, 0), b = 'http://127.0.0.1:${s.port}';
+    final asked = <String>[];
+    s.listen((q) async {
+      final p = q.uri.path;
+      asked.add(p);
+      q.response.headers.contentType = ContentType.html;
+      if (p == '/feed') {
+        q.response.write('<rss version="2.0" xmlns:slash="http://purl.org/rss/1.0/modules/slash/"><channel><title>S</title>${[for (final k in ['a', 'b', 'c', 'logo']) '<item><guid>$k</guid><title>Story $k</title><link>$b/$k</link><description>&lt;p&gt;x&lt;/p&gt;${k == 'c' ? '&lt;img src="$b/c-150x150.jpg"&gt;' : ''}</description><slash:comments>${k == 'a' ? 90 : 2}</slash:comments></item>'].join()}</channel></rss>');
+      } else if (p == '/logo') {
+        q.response.write('<head><meta property="og:image" content="/img/site-logo.png"></head>');
+      } else if (p == '/c-150x150.jpg' || p == '/c.jpg') {
+        q.response.headers.contentType = ContentType('image', 'jpeg');
+        q.response.write('x');
+      } else if (p == '/c') {
+        q.response.write('<head><title>c</title></head>');
+      } else {
+        q.response.write('<head><meta property="og:image" content="/img$p.jpg?w=1200&amp;h=630"></head><body>');
+      }
+      await q.response.close();
+    });
+    Feeds.I.add('$b/feed', title: 'S', section: 'Tech');
+    await settle();
+    final l = {for (final x in Feeds.I.stories()) x.title: x};
+    expect(l['Story a']!.image, '$b/img/a.jpg?w=1200&h=630');
+    expect(l['Story c']!.image, '$b/c.jpg');
+    expect(l['Story logo']!.image, '');
+    expect(l['Story a']!.buzz, greaterThan(l['Story b']!.buzz));
+    asked.clear();
+    Feeds.I.refresh(force: true);
+    await settle();
+    expect(asked, ['/feed'], reason: 'each story is looked up once');
+    expect(Feeds.I.stories().firstWhere((x) => x.title == 'Story c').image, '$b/c.jpg');
+    Feeds.I.remove(Feeds.I.feeds().first);
+    await s.close(force: true);
+  });
+
   test('news arrives whatever the number of sources, and again when nothing is due', () async {
     final s = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     s.listen((q) async {

@@ -8,6 +8,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/feeds.dart';
+import '../core/model.dart';
 import '../core/page_browser.dart';
 import '../core/platform.dart';
 import '../core/saver.dart';
@@ -24,16 +25,19 @@ Future<String?> pickFolder(String title) => FilePicker.getDirectoryPath(dialogTi
 
 /// Alcove's own browser: for signing in to a site, doing a "prove you're
 /// human" check yourself, and saving a page that only opens by hand.
-Future<void> openBrowser(String url, {String why = ''}) async {
+Future<void> openBrowser(String url, {String why = '', Story? story}) async {
   if (!canBrowse) return openOutside(url);
   await PageBrowser.prepare();
   if (navKey.currentState == null) return;
-  await navKey.currentState!.push(MaterialPageRoute<void>(builder: (_) => BrowserPage(url, why: why)));
+  await navKey.currentState!.push(MaterialPageRoute<void>(builder: (_) => BrowserPage(url, why: why, story: story)));
 }
 
 class BrowserPage extends StatefulWidget {
-  const BrowserPage(this.url, {super.key, this.why = ''});
+  const BrowserPage(this.url, {super.key, this.why = '', this.story});
   final String url, why;
+
+  /// The news story this page belongs to: its text is read from here when it couldn't be before.
+  final Story? story;
   @override
   State<BrowserPage> createState() => _BrowserPageState();
 }
@@ -191,7 +195,12 @@ class _BrowserPageState extends State<BrowserPage> {
                     onWebViewCreated: (c) => web = c,
                     onProgressChanged: (_, p) => mounted ? setState(() => progress = p) : null,
                     onUpdateVisitedHistory: (_, u, _) => address.text = '$u',
-                    onLoadStop: (_, u) => address.text = '$u',
+                    onLoadStop: (c, u) {
+                      if (!mounted) return;
+                      address.text = '$u';
+                      final s = widget.story;
+                      if (s != null) Timer(const Duration(milliseconds: 900), () => mounted ? unawaited(Feeds.I.readFrom(c, s)) : null);
+                    },
                   ),
           ),
         ],

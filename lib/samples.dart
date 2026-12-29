@@ -215,6 +215,16 @@ class Samples {
         k++;
       }
     }
+    // Enough for a full section: headlines of every length, some without a picture, one source busier than the rest.
+    const short = ['Rain delays the launch', 'A second look', 'What the maps left out, and why the people who drew them kept quiet about it for thirty years', 'Prices rise again in spring', 'The long way round: nine stops between the harbour and the old observatory', 'It works now', 'Three questions about the new lamp', 'Critics are split on the ending, and so are the people who made it'];
+    var m = 1000;
+    for (final e in heads.entries) {
+      final src = suggestions.where((s) => s.section == e.key && s.url.isNotEmpty).take(6).toList();
+      for (var j = 0; j < 40; j++) {
+        _story(src[j % 3 == 0 ? 0 : j % src.length], '${short[j % short.length]}${j >= short.length ? ' (part ${j ~/ short.length + 1})' : ''}', m, j % 7 == 6 ? '' : 'https://news.example/${(m * 5) % k}.jpg');
+        m++;
+      }
+    }
     Feeds.I.changed();
   }
 

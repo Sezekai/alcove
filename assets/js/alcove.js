@@ -137,7 +137,13 @@ window.Alcove = (function () {
   }
 
   function article() {
+    // Share buttons, badges and other icons aren't the article's pictures.
+    qa('img').forEach(function (i) {
+      var w = i.naturalWidth || 0, r = i.getBoundingClientRect();
+      if ((w > 0 && w <= 64) || (r.width > 0 && r.width <= 48 && r.height <= 48)) i.setAttribute('data-al-icon', '1');
+    });
     var copy = document.cloneNode(true);
+    qa('img[data-al-icon]', copy).forEach(function (i) { i.remove(); });
     // Consent boxes, newsletter pop-ups and the like, before the text is picked out.
     qa('[id*="cookie" i][class*="banner" i],[id*="consent" i],[class*="cookie-" i],[class*="gdpr" i],[class*="newsletter-popup" i],[aria-modal="true"],[role="dialog"]', copy).forEach(function (e) { if ((e.textContent || '').length < 4000) e.remove(); });
     qa('img', copy).forEach(function (i) { var l = i.getAttribute('data-src') || i.getAttribute('data-original'); if (l && (!i.getAttribute('src') || /^data:/.test(i.getAttribute('src')))) i.setAttribute('src', l); });
@@ -157,10 +163,24 @@ window.Alcove = (function () {
       html: '', words: 0
     };
     if (!meta('og:image') && !meta('twitter:image')) out.image = '';
+    // On some pages the reader settles for a part. The box a site marks as its article has the rest.
+    var most = null, had = r && r.textContent ? clean(r.textContent).split(/\s+/).length : 0;
+    qa('[itemprop="articleBody"],#article-body,.article-body,.article__body,.entry-content,.article-content,.post-content', document).forEach(function (e) {
+      var n = qa('p', e).reduce(function (a, p) { return a + clean(p.textContent).split(/\s+/).length; }, 0);
+      if (n > had * 1.4 + 40 && (!most || n > most.n)) most = { n: n, e: e };
+    });
+    if (most) {
+      var m = most.e.cloneNode(true);
+      qa('aside,nav,form,script,style,img[data-al-icon],[class*="newsletter" i],[class*="related" i],[class*="recommend" i],[class*="social" i],[class*="share" i],[class*="advert" i]', m).forEach(function (e) { e.remove(); });
+      r = Object.assign({}, r || {}, { content: m.innerHTML });
+    }
     if (r && r.content) {
       var box = document.implementation.createHTMLDocument('').createElement('div');
       box.innerHTML = r.content;
       var t = tidy(box, location.href);
+      // The same picture twice (once for a gallery, once for the text) is shown once.
+      var seen = {};
+      qa('img', t).forEach(function (i) { var u = i.getAttribute('src') || '', k = /\.(jpe?g|png|webp|gif)\?/i.test(u) ? u.split('?')[0] : u; if (k && !/^data:/.test(k) && seen[k]) i.remove(); seen[k] = 1; });
       out.html = t.innerHTML;
       out.words = clean(t.textContent).split(/\s+/).length;
     }

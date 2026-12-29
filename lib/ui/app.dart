@@ -16,6 +16,7 @@ import '../core/single_file.dart';
 import '../core/store.dart';
 import '../core/sync.dart';
 import 'actions.dart';
+import 'beside.dart';
 import 'firefox_page.dart';
 import 'front.dart';
 import 'inbox.dart';
@@ -204,6 +205,9 @@ class _DeskShellState extends State<DeskShell> {
         textPanel(rootContext);
       case LogicalKeyboardKey.keyV when item != null:
         Store.I.toggleFav(item);
+      case LogicalKeyboardKey.keyP when n.reading != null:
+        final s = n.reading!.story ? Feeds.I.story(n.reading!.uid) : null;
+        toggleBeside(rootContext, item?.url ?? s?.url ?? '', story: s);
       case LogicalKeyboardKey.keyO when n.reading != null:
         openOutside(item?.url ?? Feeds.I.story(n.reading!.uid)?.url ?? '');
       case LogicalKeyboardKey.digit1:
@@ -447,7 +451,7 @@ class LogDrawer extends StatelessWidget {
 
 const keyGroups = <(String, List<(String, String)>)>[
   ('Anywhere', [('1 – 5', 'Front page, Inbox, Library, Sources, Saving'), ('/  Ctrl+F', 'Search the library'), ('N', 'Save a page from its address'), ('S', 'Settings'), ('Ctrl+Z', 'Undo the last change'), ('K', 'These shortcuts'), ('L', 'Log'), ('M', 'Show or hide the menu'), ('H', 'Hide everything but the page'), ('F  F11', 'Full screen'), ('Esc', 'Close or go back'), ('Mouse ◀', 'Back'), ('Ctrl+W', 'Close Alcove')]),
-  ('Reading', [('Space  PgDn', 'On a screen'), ('↑ ↓', 'Scroll'), ('Home  End', 'Start, end'), ('A', 'Text size and font'), ('V', 'Favourite'), ('O', 'Open the live page')]),
+  ('Reading', [('Space  PgDn', 'On a screen'), ('↑ ↓', 'Scroll'), ('Home  End', 'Start, end'), ('A', 'Text size and font'), ('V', 'Favourite'), ('P', 'Show the page beside'), ('O', 'Open in your own browser')]),
   ('In a thread', [('Ctrl+F', 'Search in the thread'), ('G', 'Go to a post or page')]),
   ('Lists', [('Ctrl+click', 'Tick'), ('Shift+click', 'Tick a range'), ('Right-click', 'Everything you can do with it'), ('R', 'Fetch the news')]),
 ];

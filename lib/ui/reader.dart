@@ -18,6 +18,7 @@ import '../core/settings.dart';
 import '../core/store.dart';
 import '../core/sync.dart';
 import 'actions.dart';
+import 'beside.dart';
 import 'browser.dart';
 import 'html_view.dart';
 import 'nav.dart';
@@ -32,7 +33,12 @@ class ReaderView extends StatelessWidget {
   /// Shown next to the list (the open foldable), so there's no need for Back.
   final bool beside;
   @override
-  Widget build(BuildContext context) => r.story
+  Widget build(BuildContext context) {
+    final s = r.story ? Feeds.I.story(r.uid) : null;
+    return WithPage(url: r.story ? s?.url ?? '' : Store.I.item(r.uid)?.url ?? '', story: s, child: _reading());
+  }
+
+  Widget _reading() => r.story
       ? StoryView(r.uid, key: ValueKey(r.uid), beside: beside)
       : ListenableBuilder(
           listenable: Store.I,
@@ -162,7 +168,8 @@ List<Widget> itemActions(BuildContext context, Item i, {bool few = false}) => [
   if (!few) IconBtn(i.fav ? Icons.star : Icons.star_outline, tip: i.fav ? 'Not a favourite (V)' : 'Favourite (V)', on: i.fav, onTap: () => Store.I.toggleFav(i)),
   if (!isPhone) IconBtn(i.read ? Icons.check_circle : Icons.check_circle_outline, tip: i.read ? 'Mark unread' : 'Mark read', on: i.read, onTap: () => Store.I.setRead(i, !i.read)),
   if (!few) IconBtn(Icons.text_fields, tip: 'Text size and font (A)', onTap: () => textPanel(context)),
-  if (!isPhone) IconBtn(Icons.open_in_new, tip: 'Open the live page (O)', onTap: () => openOutside(i.url)),
+  if (!few) PageButton(i.url),
+  if (!isPhone) IconBtn(Icons.open_in_new, tip: 'Open in your own browser (O)', onTap: () => openOutside(i.url)),
   Builder(builder: (c) => IconBtn(Icons.more_vert, tip: 'More', onTap: () => itemMenu(c, i))),
 ];
 
@@ -190,7 +197,7 @@ List<Widget> readingSettings() => [
   SetRow('Text size', child: Stepper1(value: lk.readSize, min: 13, max: 32, step: 1, onChange: (v) => lk.change(() => lk.readSize = v))),
   SetRow('Font', child: Pick(value: lk.readFont, items: {for (final f in readingFonts) f: f}, onChange: (v) => lk.change(() => lk.readFont = v))),
   SetRow('Line spacing', child: Stepper1(value: lk.readLine, min: 1.2, max: 2.2, step: 0.1, onChange: (v) => lk.change(() => lk.readLine = double.parse(v.toStringAsFixed(1))))),
-  if (!isPhone) SetRow('Column width', child: Stepper1(value: lk.readWidth, min: 520, max: 1200, step: 40, onChange: (v) => lk.change(() => lk.readWidth = v))),
+  if (!isPhone) SetRow('Column width', child: Stepper1(value: lk.readWidth, min: 520, max: 1600, step: 40, onChange: (v) => lk.change(() => lk.readWidth = v))),
 ];
 
 double sidePad(double w) => w > lk.readWidth + 64 ? (w - lk.readWidth) / 2 : (w < 640 ? 18 : 32);
@@ -954,8 +961,9 @@ class StoryView extends StatefulWidget {
 
 class _StoryViewState extends State<StoryView> {
   Story? s;
-  String html = '', trouble = '';
-  bool busy = false;
+  String html = '', trouble = '', step = '';
+  bool busy = false, human = false;
+  double at = 0;
   final Stopwatch clock = Stopwatch();
   Timer? tick;
   final SmoothScroll c = SmoothScroll();
@@ -966,35 +974,73 @@ class _StoryViewState extends State<StoryView> {
     s = Feeds.I.story(widget.uid);
     html = Feeds.I.html(widget.uid);
     if (s == null) return;
+    Feeds.I.addListener(_news);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!s!.read) Feeds.I.mark([s!], true);
-      final f = Feeds.I.feeds().where((x) => x.uid == s!.feed).firstOrNull;
-      if (PageBrowser.works && Feeds.I.isShort(s!) && s!.kind != 'letter' && (f?.keepFull ?? true) != false) full();
+      if (PageBrowser.works && Feeds.I.wantsFull(s!)) full();
+    });
+  }
+
+  /// The article came in another way (from the page beside).
+  void _news() {
+    final n = Feeds.I.story(widget.uid);
+    if (!mounted || n == null || !n.full || s!.full) return;
+    setState(() {
+      s = n;
+      html = Feeds.I.html(widget.uid);
+      trouble = '';
     });
   }
 
   @override
   void dispose() {
+    Feeds.I.removeListener(_news);
     tick?.cancel();
     c.dispose();
     super.dispose();
   }
 
   Future<void> full() async {
+    if (busy) return;
     clock
       ..reset()
       ..start();
     tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
-    setState(() { busy = true; trouble = ''; });
+    setState(() { busy = true; trouble = ''; human = false; at = 0; step = 'Opening the page'; });
     try {
-      html = await Feeds.I.fetchFull(s!);
+      final h = await Feeds.I.fetchFull(s!, onStep: (f, what) {
+        if (mounted && (f > at || what != step)) setState(() { at = f > at ? f : at; step = what; });
+      });
+      if (!mounted) return;
+      html = h;
+      s = Feeds.I.story(widget.uid) ?? s;
+      final was = Settings.I.i('articleMs', 3500);
+      Settings.I.set('articleMs', ((was * 4 + clock.elapsedMilliseconds) / 5).round());
     } on SaveTrouble catch (e) {
-      trouble = 'The whole article couldn\'t be fetched. ${e.kind.label}.';
+      final site = siteOf(s!.url);
+      human = e.kind == Trouble.human;
+      trouble = switch (e.kind) {
+        Trouble.human => '$site asks if you\'re human before it shows the article. Do its check once in the page beside, and the article comes in here by itself.',
+        Trouble.signIn => '$site only shows this to people who are signed in. Sign in on the page beside, and the article comes in here.',
+        Trouble.blocked => '$site doesn\'t let Alcove read this page. It may still open beside.',
+        Trouble.gone => 'This article isn\'t on $site any more. This is what the feed kept.',
+        Trouble.empty => 'There\'s no article text to pick out on this page (it may be a video or a gallery).',
+        _ => 'The rest of the article didn\'t arrive: ${e.kind.label.toLowerCase()}.',
+      };
     } catch (e) {
-      trouble = 'The whole article couldn\'t be fetched: $e';
+      trouble = 'The rest of the article didn\'t arrive: $e';
+    } finally {
+      tick?.cancel();
+      busy = false;
     }
-    tick?.cancel();
-    if (mounted) setState(() => busy = false);
+    // (It may have come from the page beside meanwhile.)
+    if (Feeds.I.story(widget.uid)?.full ?? false) trouble = '';
+    if (mounted) setState(() {});
+  }
+
+  bool _hasLead(String image) {
+    String k(String u) => u.split('?').first.replaceFirst(RegExp(r'-\d+x\d+(?=\.\w+$)'), '');
+    return html.contains(image) || html.replaceAll('&amp;', '&').contains(k(image).replaceFirst(RegExp(r'\.\w+$'), ''));
   }
 
   @override
@@ -1008,7 +1054,8 @@ class _StoryViewState extends State<StoryView> {
         left: Text(x.feedTitle, style: ts(c: tk.faint), maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconBtn(Icons.text_fields, tip: 'Text size and font (A)', onTap: () => textPanel(context)),
-          IconBtn(Icons.open_in_new, tip: 'Open the live page (O)', onTap: () => openOutside(x.url)),
+          PageButton(x.url, story: x),
+          IconBtn(Icons.open_in_new, tip: 'Open in your own browser (O)', onTap: () => openOutside(x.url)),
           IconBtn(Icons.mark_email_unread_outlined, tip: 'Mark unread', onTap: () { Feeds.I.mark([x], false); toast('Marked unread'); }),
           const SizedBox(width: 4),
           kept != null ? Btn('In the library', icon: Icons.check, onTap: () => Nav.I.open(Reading.item(kept.uid))) : Btn.main('Keep', icon: Icons.bookmark_add_outlined, tip: 'Save it to the library', onTap: () { saveLink(x.url, title: x.title, source: 'news'); setState(() {}); }),
@@ -1031,13 +1078,26 @@ class _StoryViewState extends State<StoryView> {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         Text(x.title, style: hs(b.maxWidth < 600 ? 30 : 40, h: 1.08)),
                         const SizedBox(height: 12),
-                        Text([x.feedTitle, if (x.author.isNotEmpty) x.author, ago(x.published)].join('  ·  '), style: ts(c: tk.sec)),
+                        Row(children: [SourceDot(x.feed), Expanded(child: Text([x.feedTitle, if (x.author.isNotEmpty) x.author, ago(x.published)].join('  ·  '), style: ts(c: tk.sec)))]),
                         const Padding(padding: EdgeInsets.symmetric(vertical: 18), child: Rule(double_: true)),
-                        if (busy) Padding(padding: const EdgeInsets.only(bottom: 18), child: ProgressBlock(fraction: null, detail: 'Fetching the whole article from ${siteOf(x.url)}', elapsed: clock.elapsed)),
-                        if (trouble.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 18), child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 10, runSpacing: 6, children: [Text(trouble, style: ts(c: tk.sec)), Btn('Retry', dense: true, onTap: full)])),
-                        if (x.image.isNotEmpty && !html.contains(x.image) && !opensWithPicture(html)) Padding(padding: const EdgeInsets.only(bottom: 20), child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 420), child: Pic(x.image, fit: BoxFit.contain, align: Alignment.centerLeft, fallback: const SizedBox.shrink()))),
-                        HtmlView(html.isEmpty ? '<p>${x.summary}</p>' : html, online: true, style: readStyle(), onLink: followLink, onLinkMenu: (u, o) => linkMenu(context, u, o)),
-                        if (!busy && PageBrowser.works && !Feeds.I.story(x.uid)!.full) Padding(padding: const EdgeInsets.only(top: 22), child: Align(alignment: Alignment.centerLeft, child: Btn('Fetch the whole article', icon: Icons.article_outlined, onTap: full))),
+                        if (busy) Padding(
+                          padding: const EdgeInsets.only(bottom: 18),
+                          child: ProgressBlock(fraction: at, detail: 'Getting the whole article from ${siteOf(x.url)} · $step', elapsed: clock.elapsed, left: Duration(milliseconds: (Settings.I.i('articleMs', 3500) - clock.elapsedMilliseconds).clamp(500, 60000))),
+                        ),
+                        if (trouble.isNotEmpty)
+                          Container(
+                            width: double.infinity, margin: const EdgeInsets.only(bottom: 20), padding: const EdgeInsets.fromLTRB(14, 11, 12, 12), decoration: BoxDecoration(color: tk.panel, border: Border.all(color: tk.line2), borderRadius: radius),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(trouble, style: ts(c: tk.sec, h: 1.5)),
+                              const SizedBox(height: 9),
+                              Wrap(spacing: 8, runSpacing: 6, children: [
+                                if (!besideOn || !besideFits(MediaQuery.sizeOf(context).width)) Btn.main(isPhone ? 'Open the page' : 'Open the page beside', dense: true, icon: Icons.vertical_split_outlined, onTap: () => toggleBeside(context, x.url, story: x)),
+                                Btn('Try again', dense: true, icon: Icons.refresh, onTap: full),
+                              ]),
+                            ]),
+                          ),
+                        if (x.image.isNotEmpty && !_hasLead(x.image) && !opensWithPicture(html)) Padding(padding: const EdgeInsets.only(bottom: 20), child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 480), child: Pic(x.image, from: x.url, fit: BoxFit.contain, align: Alignment.centerLeft, fallback: const SizedBox.shrink()))),
+                        HtmlView(html.isEmpty ? '<p>${x.summary}</p>' : html, online: true, from: x.url, style: readStyle(), onLink: followLink, onLinkMenu: (u, o) => linkMenu(context, u, o)),
                       ]),
                     ),
                   ),
