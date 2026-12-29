@@ -106,7 +106,8 @@ class _SidePageState extends State<SidePage> {
     super.initState();
     at = widget.url;
     if (!canBrowse) return;
-    Future.wait([PageBrowser.prepare(), PageBrowser.asset('start.js').then((s) => js = s)]).then((_) => mounted ? setState(() => ready = true) : null);
+    // (The short wait: going quickly from story to story shouldn't start a browser for each.)
+    Future.wait([Future<void>.delayed(const Duration(milliseconds: 250)), PageBrowser.prepare(), PageBrowser.asset('start.js').then((s) => js = s)]).then((_) => mounted ? setState(() => ready = true) : null);
   }
 
   @override

@@ -94,6 +94,11 @@ Future<void> main(List<String> args) async {
     AppLog.I.writeCrash('drawing the interface', d.exception, d.stack);
   };
   ui.PlatformDispatcher.instance.onError = (e, s) {
+    // The browser part (a package) redraws a page that was closed while it was still starting. The page is closed all the same.
+    if ('$e'.contains('Null check') && '$s'.contains('custom_platform_view.dart')) {
+      AppLog.I.fileOnly('A page was closed before it had opened.');
+      return true;
+    }
     AppLog.I.error('Unexpected error', e, s);
     AppLog.I.writeCrash('running', e, s);
     return true;
