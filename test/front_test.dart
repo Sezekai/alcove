@@ -22,7 +22,13 @@ void main() {
     Store.I = Store(Db.I);
     Samples.news();
   });
-  tearDownAll(() => tmp.deleteSync(recursive: true));
+  tearDownAll(() {
+    try {
+      tmp.deleteSync(recursive: true);
+    } catch (_) {
+      // Windows won't delete the log while it's open; it's in the temporary folder anyway.
+    }
+  });
 
   for (final w in [390.0, 760.0, 1024.0, 1100.0, 1440.0, 2048.0]) {
     for (final (section, sort) in [('', 'popular'), ('Tech', 'popular'), ('Gaming', 'newest')]) {
