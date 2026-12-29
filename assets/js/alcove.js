@@ -112,9 +112,6 @@ window.Alcove = (function () {
       if ((!s || /^data:|blank|spacer|placeholder|lazy/i.test(s)) && lazy) s = lazy;
       var set = i.getAttribute('srcset') || i.getAttribute('data-srcset') || '';
       if ((!s || /^data:/.test(s)) && set) s = set.split(',').pop().trim().split(' ')[0];
-      // Its address in short, with the real ones beside it (Rock Paper Shotgun).
-      var full = set.split(/,\s+/).pop().trim().split(' ')[0];
-      if (/^https?:/.test(full) && s && !/^(https?:|data:|\/\/)/.test(s)) s = full;
       if (!s) { i.remove(); return; }
       i.setAttribute('src', /^data:/.test(s) ? s : abs(s, base));
       ['srcset', 'data-src', 'data-srcset', 'sizes', 'loading', 'style'].forEach(function (a) { i.removeAttribute(a); });
@@ -153,6 +150,16 @@ window.Alcove = (function () {
     // Consent boxes, newsletter pop-ups and the like, before the text is picked out.
     qa('[id*="cookie" i][class*="banner" i],[id*="consent" i],[class*="cookie-" i],[class*="gdpr" i],[class*="newsletter-popup" i],[aria-modal="true"],[role="dialog"]', copy).forEach(function (e) { if ((e.textContent || '').length < 4000) e.remove(); });
     qa('img', copy).forEach(function (i) { var l = i.getAttribute('data-src') || i.getAttribute('data-original'); if (l && (!i.getAttribute('src') || /^data:/.test(i.getAttribute('src')))) i.setAttribute('src', l); });
+    // Its address in short, with the real ones beside it (Rock Paper Shotgun).
+    qa('img', copy).forEach(function (i) {
+      var set = i.getAttribute('srcset') || i.getAttribute('data-srcset') || '', full = set.split(/,\s+/).pop().trim().split(' ')[0], s = i.getAttribute('src') || '';
+      if (/^(https?:)?\/\//.test(full) && !/^(https?:)?\/\//.test(s)) i.setAttribute('src', abs(full, base));
+    });
+    // Lists of nothing but links ("more news", archives) aren't part of the article.
+    qa('ul,ol', copy).forEach(function (l) {
+      var li = qa('li', l), all = clean(l.textContent).length, linked = qa('a', l).reduce(function (a, x) { return a + clean(x.textContent).length; }, 0);
+      if (li.length >= 6 && all > 0 && linked / all > 0.75) l.remove();
+    });
     // Embeds become links first, because Readability drops frames it doesn't know.
     var r = null;
     try { r = new Readability(copy, { charThreshold: 250, keepClasses: false, classesToPreserve: ['al-embed'] }).parse(); } catch (e) { r = null; }
@@ -169,13 +176,20 @@ window.Alcove = (function () {
       html: '', words: 0
     };
     if (!meta('og:image') && !meta('twitter:image')) out.image = '';
+    // Where a site is known to put its article.
+    var home = { 'animenewsnetwork.com': '.KonaBody .meat, .KonaBody' }, where = Object.keys(home).filter(function (k) { return new RegExp('(^|[/.])' + k.replace('.', '\\.') + '(/|$)').test(base); })[0];
+    var spot = where && q(home[where], copy);
+    if (spot && clean(spot.textContent).split(/\s+/).length >= 40) {
+      qa('script,style,form,nav', spot).forEach(function (e) { e.remove(); });
+      r = Object.assign({}, r || {}, { content: spot.innerHTML, textContent: spot.textContent, whole: true });
+    }
     // On some pages the reader settles for a part. The box a site marks as its article has the rest.
     var most = null, had = r && r.textContent ? clean(r.textContent).split(/\s+/).length : 0;
     qa('[itemprop="articleBody"],#article-body,.article-body,.article__body,.entry-content,.article-content,.post-content', document).forEach(function (e) {
       var n = qa('p', e).reduce(function (a, p) { return a + clean(p.textContent).split(/\s+/).length; }, 0);
       if (n > had * 1.4 + 40 && (!most || n > most.n)) most = { n: n, e: e };
     });
-    if (most) {
+    if (most && !(r && r.whole)) {
       var m = most.e.cloneNode(true);
       qa('aside,nav,form,script,style,img[data-al-icon],[class*="newsletter" i],[class*="related" i],[class*="recommend" i],[class*="social" i],[class*="share" i],[class*="advert" i]', m).forEach(function (e) { e.remove(); });
       r = Object.assign({}, r || {}, { content: m.innerHTML });

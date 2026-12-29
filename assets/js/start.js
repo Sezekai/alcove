@@ -29,3 +29,5 @@
     return p;
   };
 })();
+// Sites asking to send notifications: Alcove never takes them, so nobody is asked.
+try { if (window.Notification) { Notification.requestPermission = function (f) { if (f) f('denied'); return Promise.resolve('denied'); }; Object.defineProperty(Notification, 'permission', { get: function () { return 'denied'; } }); } } catch (_) {}

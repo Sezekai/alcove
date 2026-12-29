@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart' show CookieManager, WebUri;
@@ -387,6 +388,17 @@ Future<void> _realNews() async {
   _out.writeln('  lead: ${top.image} now=${Thumbs.now(top.image)?.lengthSync()} why=${Thumbs.why[top.image]?.$1}');
   await _shot('real-news-later', 3000);
   check(came.nonNulls.length >= pics.length * 0.8, 'news pictures arrive (${came.nonNulls.length} of ${pics.length})');
+  try {
+    final c = HttpClient()..userAgent = alcoveAgent;
+    for (final (u, k) in [(Feeds.I.stories(limit: 5000, grouped: false).firstWhere((s) => s.feedTitle == 'Rock Paper Shotgun').url, '<img'), (Feeds.I.stories(limit: 5000, grouped: false).firstWhere((s) => s.feedTitle == 'Anime News Network').url, 'KonaBody')]) {
+      final t = await (await (await c.getUrl(Uri.parse(u))).close()).transform(const Utf8Decoder(allowMalformed: true)).join();
+      for (final m in k.allMatches(t).skip(k == '<img' ? 2 : 0).take(3)) {
+        _out.writeln('  RAW $k ${t.substring(m.start, (m.start + 420).clamp(0, t.length)).replaceAll(RegExp(r'\s+'), ' ')}');
+      }
+    }
+  } catch (e) {
+    _out.writeln('  RAW $e');
+  }
   final by = <String, List<Story>>{};
   for (final x in Feeds.I.stories(limit: 5000, grouped: false)) {
     (by[x.feedTitle] ??= []).add(x);

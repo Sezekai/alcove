@@ -193,6 +193,7 @@ class _BrowserPageState extends State<BrowserPage> {
                       if (SingleFile.I.installed) UserScript(source: SingleFile.I.hook, injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START),
                     ]),
                     onWebViewCreated: (c) => web = c,
+              onPermissionRequest: (_, r) async => PermissionResponse(resources: r.resources, action: PermissionResponseAction.DENY),
                     onProgressChanged: (_, p) => mounted ? setState(() => progress = p) : null,
                     onUpdateVisitedHistory: (_, u, _) => address.text = '$u',
                     onLoadStop: (c, u) {

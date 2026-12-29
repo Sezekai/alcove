@@ -159,6 +159,7 @@ class _SidePageState extends State<SidePage> {
               initialSettings: PageBrowser.settings(saving: false),
               initialUserScripts: UnmodifiableListView([UserScript(source: js, injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START)]),
               onWebViewCreated: (c) => web = c,
+              onPermissionRequest: (_, r) async => PermissionResponse(resources: r.resources, action: PermissionResponseAction.DENY),
               onProgressChanged: (_, p) => mounted ? setState(() => progress = p) : null,
               onUpdateVisitedHistory: (_, u, _) => mounted ? setState(() => at = '$u') : null,
               onLoadStop: _loaded,
