@@ -279,10 +279,11 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
   void findPictures({bool again = false}) {
     if (again ? Jobs.I.queue.any((j) => j.name == pictureJob) : Jobs.I.isQueued(pictureJob)) return;
     final want = <String, List<({String uid, String feed, String url, String have})>>{}, per = <String, int>{};
-    final since = DateTime.now().subtract(const Duration(days: 7)).millisecondsSinceEpoch;
+    final since = DateTime.now().subtract(const Duration(days: 4)).millisecondsSinceEpoch;
     for (final r in _db.raw.select('SELECT s.uid, s.feed, s.url, s.image FROM stories s JOIN feeds f ON f.uid=s.feed AND f.deleted=0 AND f.muted=0 WHERE s.looked=0 AND s.published>? ORDER BY s.published DESC', [since])) {
       final have = r['image'] as String, url = r['url'] as String;
       if (!url.startsWith('http') || !smallPicture(have)) continue;
+      if (nowMs() - (int.tryParse(_db.kv('ask:${Uri.tryParse(url)?.host}') ?? '') ?? 0) < 30 * 86400000) continue;
       if ((per[r['feed'] as String] = (per[r['feed'] as String] ?? 0) + 1) > 30) continue;
       (want[Uri.tryParse(url)?.host ?? ''] ??= []).add((uid: r['uid'] as String, feed: r['feed'] as String, url: url, have: have));
     }
@@ -303,11 +304,7 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
             final r = await pictureOf(x.url, have: x.have);
             if (r.stop) {
               // It doesn't want these visits. A refusal is remembered; "slow down" means another time.
-              if (r.refused) {
-                for (final y in l.skip(k)) {
-                  _db.raw.execute('UPDATE stories SET looked=1 WHERE uid=?', [y.uid]);
-                }
-              }
+              if (r.refused) _db.setKv('ask:${Uri.parse(x.url).host}', '${nowMs()}');
               job.progress(done += l.length - k);
               break;
             }
@@ -377,7 +374,7 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
 
   /* ---- the same story from several places ---- */
 
-  static const _dull = {'the', 'a', 'an', 'of', 'to', 'in', 'on', 'for', 'and', 'is', 'are', 'with', 'at', 'by', 'from', 'as', 'its', 'it', 'be', 'will', 'has', 'have', 'after', 'new', 'now', 'this', 'that', 'you', 'your', 'how', 'why', 'what', 'more', 'over', 'out', 'up', 'but', 'not', 'get', 'gets', 'was', 'his', 'her', 'their', 'first', 'says', 'review', 'news', 'trailer', 'video', 'watch', 'best', 'all', 'here', 'can', 'just', 'game', 'games', 'anime', 'manga', 'movie', 'film', 'season', 'series', 'release', 'date', 'reveals', 'reveal', 'announced', 'announces', 'most', 'anticipated', 'top', 'official', 'officially', 'streams', 'year', 'years', 'winter', 'spring', 'summer', 'autumn', 'fall', 'favorite', 'favourite', 'guide', 'every', 'part', '2nd', '3rd'};
+  static const _dull = {'the', 'a', 'an', 'of', 'to', 'in', 'on', 'for', 'and', 'is', 'are', 'with', 'at', 'by', 'from', 'as', 'its', 'it', 'be', 'will', 'has', 'have', 'after', 'new', 'now', 'this', 'that', 'you', 'your', 'how', 'why', 'what', 'more', 'over', 'out', 'up', 'but', 'not', 'get', 'gets', 'was', 'his', 'her', 'their', 'first', 'says', 'review', 'news', 'trailer', 'video', 'watch', 'best', 'all', 'here', 'can', 'just', 'game', 'games', 'anime', 'manga', 'movie', 'film', 'season', 'series', 'release', 'date', 'reveals', 'reveal', 'announced', 'announces', 'most', 'anticipated', 'top', 'official', 'officially', 'streams', 'year', 'years', 'winter', 'spring', 'summer', 'autumn', 'fall', 'favorite', 'favourite', 'guide', 'every', 'part', '2nd', '3rd', 'gaming', 'moment', 'time', 'day', 'days', 'week', 'one', 'two', 'three', 'been', 'would', 'could', 'who', 'than', 'about', 'into', 'our', 'like', 'still', 'christmas', 'january', 'december'};
 
   static Set<String> keyWords(String title) => {
     for (final m in RegExp(r"[\p{L}\p{N}]+", unicode: true).allMatches(title.toLowerCase().replaceAll(RegExp(r"['’]s\b"), '')))
@@ -435,17 +432,25 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
     });
   }
 
-  /// How talked-about each story is: its telling words that several sources are using, and its
+  /// How talked-about each story is: the sources that have it, those writing about its subject, and its
   /// comments next to what's usual for its own source (so a site with a busy forum doesn't win everything).
   void _measure(List<Map<String, Object?>> rs, Map<String, String> grp) {
-    final by = <String, Set<String>>{}, said = <String, List<int>>{};
-    final words = [for (final r in rs) keyWords(r['title'] as String)];
+    final pairs = <String, Set<String>>{}, said = <String, List<int>>{}, cover = <String, Set<String>>{};
+    // Two telling words together make a subject ("pokemon winds"); one alone can be chance.
+    List<String> two(Set<String> w) {
+      final l = w.where((x) => x.length > 2).take(12).toList()..sort();
+      return [for (var a = 0; a < l.length; a++) for (var b = a + 1; b < l.length; b++) '${l[a]} ${l[b]}'];
+    }
+
+    final subjects = [for (final r in rs) two(keyWords(r['title'] as String))];
     for (final (i, r) in rs.indexed) {
-      for (final w in words[i]) {
-        if (w.length > 2) (by[w] ??= {}).add(r['feed'] as String);
+      final feed = r['feed'] as String;
+      for (final p in subjects[i]) {
+        (pairs[p] ??= {}).add(feed);
       }
+      (cover[grp[r['uid']] ?? ''] ??= {}).add(feed);
       final c = r['comments'] as int? ?? 0;
-      if (c > 0) (said[r['feed'] as String] ??= []).add(c);
+      if (c > 0) (said[feed] ??= []).add(c);
     }
     for (final l in said.values) {
       l.sort();
@@ -453,12 +458,16 @@ FROM feeds LEFT JOIN feedstate ON feedstate.uid=feeds.uid WHERE deleted=0 ORDER 
     _db.tx(() {
       final st = _db.raw.prepare('UPDATE stories SET buzz=? WHERE uid=?');
       for (final (i, r) in rs.indexed) {
-        final n = [for (final w in words[i]) by[w]?.length ?? 0]..sort((a, b) => b.compareTo(a));
-        // One shared word can be chance; two or three together are a subject.
-        final subject = n.length < 2 ? 0.0 : [for (final x in n.take(3)) x < 2 ? 0.0 : (log(x) * 0.45).clamp(0.0, 1.0)].fold(0.0, (a, b) => a + b);
+        var most = 1;
+        for (final p in subjects[i]) {
+          final n = pairs[p]!.length;
+          if (n > most) most = n;
+        }
+        // The very same story elsewhere counts most, in whatever section that is.
+        final same = ((cover[grp[r['uid']] ?? '']?.length ?? 1) - 1) * 1.6, subject = (log(most) * 1.1).clamp(0.0, 2.0);
         final c = r['comments'] as int? ?? 0, l = said[r['feed']];
         final talk = c == 0 || l == null ? 0.0 : (log(1 + c / (l[l.length ~/ 2] + 2)) * 0.9).clamp(0.0, 1.6);
-        final b = double.parse((subject + talk).toStringAsFixed(3));
+        final b = double.parse((same + subject + talk).toStringAsFixed(3));
         if (((r['buzz'] as num?) ?? 0) != b) st.execute([b, r['uid']]);
       }
       st.close();
@@ -534,7 +543,7 @@ WHERE ${w.join(' AND ')} ORDER BY published DESC LIMIT ?''', [...a, limit * 2]);
   /// of your sources cover it, how much its subject is talked about across them, and its comments; then by age.
   static double weight(Story s) {
     final h = DateTime.now().difference(s.published).inMinutes / 60;
-    return (1 + s.also.length * 1.6 + s.buzz + (s.image.isNotEmpty ? 0.4 : 0)) / (1 + h / 20);
+    return (1 + s.buzz + (s.image.isNotEmpty ? 0.4 : 0)) / (1 + h / 20);
   }
 
   /// The most popular first, with the sources mixed: one source doesn't follow itself while others have something to show.
@@ -595,6 +604,28 @@ WHERE ${w.join(' AND ')} ORDER BY published DESC LIMIT ?''', [...a, limit * 2]);
 
   int _open = 0;
 
+  /// How the last article came (for the tests).
+  String route = '';
+
+  /// Asks for a page plainly, saying it's Alcove. A site that refuses, or whose pages are empty without a browser, isn't asked again for a month.
+  Future<({String html, String url, String host})?> _ask(String url) async {
+    final host = Uri.parse(url).host, no = int.tryParse(_db.kv('ask:$host') ?? '') ?? 0;
+    if (nowMs() - no < 30 * 86400000) return null;
+    try {
+      final r = await _fetch(url);
+      if (r.status == 403 || r.status == 401 || r.status == 429) _db.setKv('ask:$host', '${nowMs()}');
+      return r.status == 200 && r.body.contains('<') ? (html: r.body, url: r.address, host: host) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _kept(Story s, String h, String image) {
+    if (RegExp(r'favicon|/logo', caseSensitive: false).hasMatch(image)) image = '';
+    _db.raw.execute("UPDATE stories SET html=?, full=1, image=CASE WHEN image='' THEN ? ELSE image END WHERE uid=?", [h, image, s.uid]);
+    return h;
+  }
+
   /// Reads the whole article from its own page. [onStep] is told how far it is and what it's doing.
   Future<String> fetchFull(Story s, {void Function(double f, String what)? onStep}) async {
     // (Going through stories quickly shouldn't open a dozen pages at once.)
@@ -605,7 +636,21 @@ WHERE ${w.join(' AND ')} ORDER BY published DESC LIMIT ?''', [...a, limit * 2]);
     PageBrowser? b;
     try {
       onStep?.call(0.05, 'Opening the page');
+      final asked = _ask(s.url);
       b = await PageBrowser.open();
+      // The page as the site gives it to Alcove by name. When that has the article, the page itself needn't be opened.
+      final got = await asked;
+      if (got != null) {
+        onStep?.call(0.5, 'Reading the article');
+        final d = await b.articleIn(got.html, got.url).catchError((Object _) => null);
+        final h = d == null ? '' : cleanHtml('${d['html'] ?? ''}', base: got.url), n = _words(h);
+        if (n >= 120 && n >= _words(html(s.uid)) * 0.95) {
+          route = 'asked';
+          return _kept(s, h, '${d!['image'] ?? ''}');
+        }
+        if (n < 60) _db.setKv('ask:${got.host}', '${nowMs()}');
+      }
+      route = 'opened';
       b.trace = (w) {
         final n = w.startsWith('progress ') ? int.tryParse(w.substring(9)) : null;
         if (n != null) onStep?.call(0.1 + 0.65 * n / 100, 'Loading the page');
@@ -644,12 +689,10 @@ WHERE ${w.join(' AND ')} ORDER BY published DESC LIMIT ?''', [...a, limit * 2]);
     if (n < feed * 0.95 && feed >= 120) {
       // The feed already had all of it, and more than the page gives.
       h = html(s.uid);
-    } else if (n < 15 || n < feed) {
+    } else if (n < 15 || (n < feed && feed < 120)) {
       throw SaveTrouble(Trouble.empty);
     }
-    if (RegExp(r'favicon|/logo', caseSensitive: false).hasMatch(image)) image = '';
-    _db.raw.execute("UPDATE stories SET html=?, full=1, image=CASE WHEN image='' THEN ? ELSE image END WHERE uid=?", [h, image, s.uid]);
-    return h;
+    return _kept(s, h, image);
   }
 
   /// Reads the article from a page that's open on the screen, if it isn't here yet.

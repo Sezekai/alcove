@@ -136,11 +136,14 @@ window.Alcove = (function () {
     return out;
   }
 
-  function article() {
+  // [from]: the page's address, when its HTML was handed over instead of opened.
+  function article(from) {
+    var base = from || location.href;
     // Share buttons, badges and other icons aren't the article's pictures.
     qa('img').forEach(function (i) {
       var w = i.naturalWidth || 0, r = i.getBoundingClientRect();
-      if ((w > 0 && w <= 64) || (r.width > 0 && r.width <= 48 && r.height <= 48)) i.setAttribute('data-al-icon', '1');
+      var a = parseInt(i.getAttribute('width') || '', 10);
+      if ((w > 0 && w <= 64) || (a > 0 && a <= 48) || (r.width > 0 && r.width <= 48 && r.height <= 48)) i.setAttribute('data-al-icon', '1');
     });
     var copy = document.cloneNode(true);
     qa('img[data-al-icon]', copy).forEach(function (i) { i.remove(); });
@@ -158,7 +161,7 @@ window.Alcove = (function () {
       site: clean((r && r.siteName) || meta('og:site_name') || host()),
       published: iso((r && r.publishedTime) || meta('article:published_time') || ld.datePublished || (q('time[datetime]') || { getAttribute: function () { return ''; } }).getAttribute('datetime')),
       excerpt: clean((r && r.excerpt) || meta('og:description') || meta('description')).slice(0, 400),
-      image: abs(meta('og:image') || meta('twitter:image') || ''),
+      image: abs(meta('og:image') || meta('twitter:image') || '', base),
       lang: document.documentElement.lang || '',
       html: '', words: 0
     };
@@ -177,7 +180,7 @@ window.Alcove = (function () {
     if (r && r.content) {
       var box = document.implementation.createHTMLDocument('').createElement('div');
       box.innerHTML = r.content;
-      var t = tidy(box, location.href);
+      var t = tidy(box, base);
       // The same picture twice (once for a gallery, once for the text) is shown once.
       var seen = {};
       qa('img', t).forEach(function (i) { var u = i.getAttribute('src') || '', k = /\.(jpe?g|png|webp|gif)\?/i.test(u) ? u.split('?')[0] : u; if (k && !/^data:/.test(k) && seen[k]) i.remove(); seen[k] = 1; });

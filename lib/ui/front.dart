@@ -75,6 +75,7 @@ class _FrontPageState extends State<FrontPage> {
     final date = Text('${days[d.weekday - 1]} ${d.day} ${long[d.month - 1]}', style: hs(w < 700 ? 27 : 34));
     final tools = Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
       if (last != null) Text('Fetched ${ago(last)}', style: ts(c: tk.faint, size: lk.uiSize - 1)),
+      if (w >= 640 && w < 1180) SizedBox(width: 220, child: Field(controller: q, hint: 'Search the news', icon: Icons.search, onChanged: (v) => setState(() => text = v), onClear: () => setState(() => text = ''))),
       Pick<String>(value: Settings.I.s('newsSort', 'popular'), items: const {'popular': 'Most popular', 'newest': 'Newest'}, onChange: (v) { Settings.I.set('newsSort', v); setState(() {}); }),
       if (section.isEmpty) Pick<String>(value: only, items: {'': 'All sources', for (final f in fs) if (!f.muted) f.uid: f.title}, onChange: (v) => _only(v)),
       Chip1('Unread only', on: unread, onTap: () => setState(() => unread = !unread)),
@@ -91,7 +92,7 @@ class _FrontPageState extends State<FrontPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (w < 820) ...[date, const SizedBox(height: 8), tools] else Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Expanded(child: date), SizedBox(width: 220, child: Field(controller: q, hint: 'Search the news', icon: Icons.search, onChanged: (v) => setState(() => text = v), onClear: () => setState(() => text = ''))), const SizedBox(width: 12), tools]),
+        if (w < 1180) ...[date, const SizedBox(height: 8), tools] else Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Expanded(child: date), SizedBox(width: 220, child: Field(controller: q, hint: 'Search the news', icon: Icons.search, onChanged: (v) => setState(() => text = v), onClear: () => setState(() => text = ''))), const SizedBox(width: 12), tools]),
         const SizedBox(height: 10),
         const Rule(double_: true),
         Tabs(value: section, big: true, items: [('', 'All', null), for (final s in secs) (s.name, s.name, null)], onChange: (v) => setState(() { section = v; only = ''; if (c.hasClients) c.jumpTo(0); })),

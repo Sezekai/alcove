@@ -367,6 +367,33 @@ Future<void> _realNews() async {
   Feeds.I.addAll([of(all.first)]);
   await idle();
   check(!Jobs.I.lastFailed && Feeds.I.stories().isNotEmpty, 'one source on its own: ${Jobs.I.lastResult}');
+  // Does asking plainly make a site wary of the browser afterwards?
+  for (final u in ['https://www.joblo.com/feed/', 'https://www.animenewsnetwork.com/news/rss.xml?ann-edition=us', 'https://www.siliconera.com/feed/']) {
+    try {
+      final st = (await Feeds.find(u)).first.feed.stories;
+      Future<String> open(String x) async {
+        final b = await PageBrowser.open();
+        try {
+          await b.go(x);
+          return '${b.httpStatus} "${await b.call('problem')}" ${(await b.call('article') as Map?)?['words']} words';
+        } catch (e) {
+          return '$e';
+        } finally {
+          unawaited(b.close());
+        }
+      }
+
+      Future<String> ask(String x) async {
+        final c = HttpClient()..userAgent = alcoveAgent;
+        final r = await (await c.getUrl(Uri.parse(x))).close(), t = (await r.toList()).fold<int>(0, (a, l) => a + l.length);
+        return '${r.statusCode} $t bytes ${r.headers.value('cf-mitigated')}';
+      }
+
+      _out.writeln('  ASK ${st[0].url}: opened ${await open(st[0].url)} · asked ${await ask(st[1].url)} · opened ${await open(st[2].url)} · asked ${await ask(st[3].url)} · opened ${await open(st[4].url)}');
+    } catch (e) {
+      _out.writeln('  ASK $u: $e');
+    }
+  }
   Feeds.I.addAll([for (final s in all.skip(1)) of(s)]);
   await idle();
   check(!Jobs.I.lastFailed, 'all the ticked sources: ${Jobs.I.lastResult}');
@@ -408,11 +435,11 @@ Future<void> _realNews() async {
     } catch (x) {
       said = 'NOT: $x';
     }
-    _out.writeln('  ${e.key}: thumbnails $with_ of ${e.value.length} · ${w.elapsedMilliseconds} ms · $said · ${s.url}');
+    _out.writeln('  ${e.key}: thumbnails $with_ of ${e.value.length} · ${w.elapsedMilliseconds} ms ${Feeds.I.route} · $said · ${s.url}');
   }
   check(whole >= tried - 3, 'whole articles fetched ($whole of $tried sources)');
   final pop = Feeds.popular(Feeds.I.stories(section: 'Gaming'));
-  _out.writeln('  Gaming, most popular: ${pop.take(12).map((s) => '\n    ${s.feedTitle} +${s.also.length} buzz ${s.buzz} ${ago(s.published)}: ${s.title}').join()}');
+  _out.writeln('  Gaming, most popular: ${pop.take(12).map((s) => '\n    ${s.feedTitle} buzz ${s.buzz} ${ago(s.published)}: ${s.title}').join()}');
   showSection('Gaming');
   await _shot('real-section', 6000);
   showSection('Anime');

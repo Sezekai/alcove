@@ -100,6 +100,9 @@ class PageBrowser {
   String? loadError;
   bool closed = false;
 
+  /// Reading HTML that was handed over: nothing at all is fetched.
+  bool _alone = false;
+
   /// The page that's open in the browser screen, for "Save this page" there.
   static Future<PageBrowser> onScreen(InAppWebViewController c) async {
     final b = PageBrowser._().._c = c;
@@ -134,6 +137,7 @@ class PageBrowser {
       shouldInterceptRequest: (c, r) async {
         b.requests++;
         final u = r.url.toString();
+        if (b._alone && u.startsWith('http')) return WebResourceResponse(contentType: 'text/plain', data: Uint8List(0), statusCode: 403, reasonPhrase: 'Offline');
         // (Windows calls every request a main-frame one, so the page's own address is compared instead.)
         if (u != b._url && b._host.isNotEmpty && AdBlock.I.blocks(u, b._host)) {
           b.blocked++;
@@ -181,6 +185,7 @@ class PageBrowser {
   /// Opens [url] and waits until there's something to read.
   Future<void> go(String url, {Duration timeout = const Duration(seconds: 50)}) async {
     final u = Uri.parse(url);
+    _alone = false;
     _host = u.host;
     _url = url;
     httpStatus = null;
@@ -209,6 +214,19 @@ class PageBrowser {
       throw SaveTrouble(Trouble.offline, e);
     }
     await _addTools();
+  }
+
+  /// Picks the article out of a page's HTML, without opening the page. Its scripts are taken out first.
+  Future<Map<Object?, Object?>?> articleIn(String html, String url) async {
+    final h = html.replaceAll(RegExp(r'<script\b[\s\S]*?</script\s*>|<link\b[^>]*>|<meta[^>]+http-equiv[^>]*>', caseSensitive: false), '');
+    if (h.length > 1800000) return null;
+    _alone = true;
+    _url = _host = '';
+    _loaded = Completer<void>();
+    await _c!.loadData(data: h);
+    await _loaded!.future.timeout(const Duration(seconds: 8), onTimeout: () {});
+    await _addTools();
+    return await call('article', args: [url], timeout: const Duration(seconds: 15)) as Map?;
   }
 
   Future<bool> _hasText() async {
