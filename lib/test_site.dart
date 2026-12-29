@@ -28,7 +28,7 @@ class TestSite {
     final body = '${[for (var i = 0; i < 9; i++) '<p>${Samples.words[i]} ${Samples.words[i + 3]} ${Samples.words[i + 5]}</p>'].join()}<p>The end of it.</p>';
     if (path == '/late') {
       // Its text arrives after the page has.
-      html('<title>Late</title><body><div id="app">Loading</div><script>setTimeout(function(){document.getElementById("app").innerHTML=${jsonEncode('<article><h1>Late</h1>$body<img src="/picky.jpg" width="800"></article>')}},3000)</script></body>');
+      html('<title>Late</title><body><div id="app">Loading</div><script>setTimeout(function(){document.getElementById("app").innerHTML=${jsonEncode('<article><h1>Late</h1>$body<img src="/picky.jpg" width="800"><img src="short.jpg" srcset="http://127.0.0.1:${_s.port}/a.jpg 400w, http://127.0.0.1:${_s.port}/real.jpg 900w"></article>')}},3000)</script></body>');
     } else if (path == '/moved') {
       // Sends you on to another page once it has loaded.
       html('<title>Moved</title><body><p>One moment</p><script>setTimeout(function(){location.href="/moved-here"},400)</script></body>');

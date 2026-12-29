@@ -306,7 +306,7 @@ Future<void> _stories(String b) async {
 
   final late_ = make('late');
   final lh = await open(late_);
-  check(lh.contains('The end of it') && lh.contains('/picky.jpg'), 'opening a story brings the whole article by itself, even when the page fills in late');
+  check(lh.contains('The end of it') && lh.contains('/picky.jpg') && lh.contains('/real.jpg'), 'opening a story brings the whole article by itself, even when the page fills in late');
   check(Thumbs.now('$b/picky.jpg') != null, 'a picture that\'s refused to "Chrome" arrives under Alcove\'s own name (${Thumbs.why['$b/picky.jpg']?.$1})');
   check((await open(make('moved'))).contains('The end of it'), 'a page that sends you on to another is followed');
   check((await open(make('teaser', long))).contains('From the feed'), 'when the feed has more than the page, the feed\'s text stays and nothing is called empty');
@@ -367,33 +367,6 @@ Future<void> _realNews() async {
   Feeds.I.addAll([of(all.first)]);
   await idle();
   check(!Jobs.I.lastFailed && Feeds.I.stories().isNotEmpty, 'one source on its own: ${Jobs.I.lastResult}');
-  // Does asking plainly make a site wary of the browser afterwards?
-  for (final u in ['https://www.joblo.com/feed/', 'https://www.animenewsnetwork.com/news/rss.xml?ann-edition=us', 'https://www.siliconera.com/feed/']) {
-    try {
-      final st = (await Feeds.find(u)).first.feed.stories;
-      Future<String> open(String x) async {
-        final b = await PageBrowser.open();
-        try {
-          await b.go(x);
-          return '${b.httpStatus} "${await b.call('problem')}" ${(await b.call('article') as Map?)?['words']} words';
-        } catch (e) {
-          return '$e';
-        } finally {
-          unawaited(b.close());
-        }
-      }
-
-      Future<String> ask(String x) async {
-        final c = HttpClient()..userAgent = alcoveAgent;
-        final r = await (await c.getUrl(Uri.parse(x))).close(), t = (await r.toList()).fold<int>(0, (a, l) => a + l.length);
-        return '${r.statusCode} $t bytes ${r.headers.value('cf-mitigated')}';
-      }
-
-      _out.writeln('  ASK ${st[0].url}: opened ${await open(st[0].url)} · asked ${await ask(st[1].url)} · opened ${await open(st[2].url)} · asked ${await ask(st[3].url)} · opened ${await open(st[4].url)}');
-    } catch (e) {
-      _out.writeln('  ASK $u: $e');
-    }
-  }
   Feeds.I.addAll([for (final s in all.skip(1)) of(s)]);
   await idle();
   check(!Jobs.I.lastFailed, 'all the ticked sources: ${Jobs.I.lastResult}');
@@ -437,7 +410,14 @@ Future<void> _realNews() async {
     }
     _out.writeln('  ${e.key}: thumbnails $with_ of ${e.value.length} · ${w.elapsedMilliseconds} ms ${Feeds.I.route} · $said · ${s.url}');
   }
-  check(whole >= tried - 3, 'whole articles fetched ($whole of $tried sources)');
+  check(whole >= tried - 2, 'whole articles fetched ($whole of $tried sources)');
+  Settings.I.set('beside', true);
+  Nav.I.open(Reading.story(by['Anime News Network']?.first.uid ?? pics.first.uid));
+  await _shot('real-ann-beside', 9000);
+  Nav.I.open(Reading.story(by['Siliconera']?.first.uid ?? pics.first.uid));
+  await _shot('real-siliconera-beside', 9000);
+  Settings.I.set('beside', false);
+  Nav.I.go(PageId.front);
   final pop = Feeds.popular(Feeds.I.stories(section: 'Gaming'));
   _out.writeln('  Gaming, most popular: ${pop.take(12).map((s) => '\n    ${s.feedTitle} buzz ${s.buzz} ${ago(s.published)}: ${s.title}').join()}');
   showSection('Gaming');

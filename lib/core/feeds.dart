@@ -553,14 +553,14 @@ WHERE ${w.join(' AND ')} ORDER BY published DESC LIMIT ?''', [...a, limit * 2]);
     for (final x in left) {
       (by[x.$1.feed] ??= Queue()).add(x);
     }
-    final gap = (by.length - 1).clamp(0, 5), last = <String, int>{}, out = <Story>[];
+    final gap = (by.length - 1).clamp(0, 4), last = <String, int>{}, out = <Story>[];
     while (by.isNotEmpty) {
       String? pick;
       var best = -1.0;
       for (final e in by.entries) {
         final ago = out.length - (last[e.key] ?? -99);
         // Just shown: it has to be far better than anything else to be shown again so soon.
-        final w = e.value.first.$2 * (ago > gap ? 1 : 0.02 * ago);
+        final w = e.value.first.$2 * (ago > gap ? 1 : (ago == 1 ? 0.0001 : 0.05 * ago));
         if (w > best) {
           best = w;
           pick = e.key;

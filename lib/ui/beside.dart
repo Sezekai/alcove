@@ -150,7 +150,10 @@ class _SidePageState extends State<SidePage> {
           ? Empty('The page itself', body: 'It opens here on Windows and Android.', actions: [Btn('Open in your browser', onTap: () => openOutside(widget.url))])
           : !ready
           ? const SizedBox()
-          : InAppWebView(
+          : ColoredBox(
+            // Pages that set no background of their own expect white.
+            color: Colors.white,
+            child: InAppWebView(
               webViewEnvironment: PageBrowser.env,
               initialUrlRequest: URLRequest(url: WebUri(widget.url)),
               initialSettings: PageBrowser.settings(saving: false),
@@ -160,6 +163,7 @@ class _SidePageState extends State<SidePage> {
               onUpdateVisitedHistory: (_, u, _) => mounted ? setState(() => at = '$u') : null,
               onLoadStop: _loaded,
             ),
+          ),
     ),
   ]);
 }

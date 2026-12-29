@@ -112,6 +112,9 @@ window.Alcove = (function () {
       if ((!s || /^data:|blank|spacer|placeholder|lazy/i.test(s)) && lazy) s = lazy;
       var set = i.getAttribute('srcset') || i.getAttribute('data-srcset') || '';
       if ((!s || /^data:/.test(s)) && set) s = set.split(',').pop().trim().split(' ')[0];
+      // Its address in short, with the real ones beside it (Rock Paper Shotgun).
+      var full = set.split(/,\s+/).pop().trim().split(' ')[0];
+      if (/^https?:/.test(full) && s && !/^(https?:|data:|\/\/)/.test(s)) s = full;
       if (!s) { i.remove(); return; }
       i.setAttribute('src', /^data:/.test(s) ? s : abs(s, base));
       ['srcset', 'data-src', 'data-srcset', 'sizes', 'loading', 'style'].forEach(function (a) { i.removeAttribute(a); });
@@ -143,7 +146,7 @@ window.Alcove = (function () {
     qa('img').forEach(function (i) {
       var w = i.naturalWidth || 0, r = i.getBoundingClientRect();
       var a = parseInt(i.getAttribute('width') || '', 10);
-      if ((w > 0 && w <= 64) || (a > 0 && a <= 48) || (r.width > 0 && r.width <= 48 && r.height <= 48)) i.setAttribute('data-al-icon', '1');
+      if ((w > 0 && w <= 64) || (a > 0 && a <= 48) || (w > 0 && r.width > 0 && r.width <= 48 && r.height <= 48)) i.setAttribute('data-al-icon', '1');
     });
     var copy = document.cloneNode(true);
     qa('img[data-al-icon]', copy).forEach(function (i) { i.remove(); });

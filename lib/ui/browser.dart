@@ -184,7 +184,7 @@ class _BrowserPageState extends State<BrowserPage> {
           Expanded(
             child: !ready
                 ? const SizedBox()
-                : InAppWebView(
+                : ColoredBox(color: Colors.white, child: InAppWebView(
                     webViewEnvironment: PageBrowser.env,
                     initialUrlRequest: URLRequest(url: WebUri(widget.url)),
                     initialSettings: PageBrowser.settings(saving: false, mobile: Platform.isAndroid),
@@ -201,7 +201,7 @@ class _BrowserPageState extends State<BrowserPage> {
                       final s = widget.story;
                       if (s != null) Timer(const Duration(milliseconds: 900), () => mounted ? unawaited(Feeds.I.readFrom(c, s)) : null);
                     },
-                  ),
+                  )),
           ),
         ],
       ),

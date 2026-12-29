@@ -109,6 +109,8 @@ String _media(XmlElement e, String base) {
 
 String _firstImage(String html) => imagesIn(html).where((u) => !RegExp(r'feedburner|/pixel|gravatar|emoji|/smil', caseSensitive: false).hasMatch(u)).firstOrNull ?? '';
 String _sum(String html) {
+  // Hacker News only sends addresses and numbers.
+  if (RegExp(r'^\s*(<p>)?\s*Article URL:').hasMatch(html)) return '';
   final s = plain(html).replaceFirst(RegExp(r'\s*(The post .* appeared first on .*|\[(…|&#8230;|\.\.\.)\]|Read more.?|Continue reading.*|Comments)\s*$'), '').trim();
   return s.length > 420 ? '${s.substring(0, 418)}…' : s;
 }
